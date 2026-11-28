@@ -29,8 +29,6 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 | GET | `/api/vehicles/{id}/tyres` | All tyres for the vehicle |
 | POST | `/api/vehicles/{id}/tyres/analyze` | Form `tyreId` + sidewall `file` |
 | GET | `/api/vehicles/{id}/tyres/{tyreId}` | Tyre record |
-| POST | `/api/vehicles/{id}/reports/video` | Walk-around video → Whisper → PDF emailed |
-| GET | `/api/vehicles/{id}/reports/{reportId}` | Report status / transcript / findings |
 | POST | `/api/vehicles/{id}/reports/video` | Upload video (`generateReport=false` = analyze only) |
 | POST | `/api/vehicles/{id}/reports/{reportId}/generate` | Build PDF + email when `canGenerateReport` |
 | GET | `/api/vehicles/{id}/reports/{reportId}` | Status (`canGenerateReport`, `videoUrl`, …) |
@@ -48,9 +46,11 @@ curl -X POST http://localhost:8000/api/vehicles/<vehicleId>/tyres/analyze \
 curl http://localhost:8000/api/vehicles/<vehicleId>/tyres
 curl http://localhost:8000/api/vehicles/<vehicleId>/tyres/<tyreId>
 
+# Analyze only, then generate PDF later:
 curl -X POST http://localhost:8000/api/vehicles/<vehicleId>/reports/video \
-  -F "file=@walkaround.mp4"
-# → 202 { reportId } — poll …/reports/{reportId}; PDF emailed when ready
+  -F "file=@walkaround.mp4" -F "generateReport=false"
+# poll GET …/reports/{reportId} until canGenerateReport=true / status=analyzed
+curl -X POST http://localhost:8000/api/vehicles/<vehicleId>/reports/<reportId>/generate
 ```
 
 Requires `ffmpeg` on the host. PDF email uses **Resend** free SMTP/API (100/day):
