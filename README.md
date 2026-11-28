@@ -15,8 +15,9 @@ cp .env.example .env     # set GEMINI_API_KEY; optional VEHICLE_LOOKUP_*
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-- Tyre test UI: http://localhost:8000/
-- Vehicle test UI: http://localhost:8000/vehicles
+- **All-flows test UI:** http://localhost:8000/
+- Vehicle-only harness: http://localhost:8000/vehicles
+- Tyre-only harness: http://localhost:8000/tyres
 - OpenAPI: http://localhost:8000/docs
 
 ## API (summary)

@@ -44,11 +44,11 @@ def create_app() -> FastAPI:
             "## Vehicles\n"
             "- `POST /api/vehicles` — plate photo → lookup → SQLite + 4 tyre stubs\n"
             "- `GET /api/vehicles/{id}`\n\n"
-            "## Tyres (always under a vehicle)\n"
+            "## Tyres\n"
             "- `GET /api/vehicles/{id}/tyres`\n"
             "- `POST /api/vehicles/{id}/tyres/analyze` — form `tyreId` + sidewall photo\n"
             "- `GET /api/vehicles/{id}/tyres/{tyreId}`\n\n"
-            "## Reports (always under a vehicle)\n"
+            "## Reports\n"
             "- `POST /api/vehicles/{id}/reports/video`\n"
             "- `GET /api/vehicles/{id}/reports/{reportId}` / `.../pdf`\n"
         ),
@@ -59,7 +59,7 @@ def create_app() -> FastAPI:
             },
             {
                 "name": "tyres",
-                "description": "Tyre sidewall recognition — always under a vehicle.",
+                "description": "Tyre sidewall recognition.",
             },
             {
                 "name": "reports",
@@ -85,6 +85,10 @@ def create_app() -> FastAPI:
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/", include_in_schema=False)
+    def flow_ui() -> FileResponse:
+        return FileResponse(STATIC_DIR / "flow.html")
+
+    @app.get("/tyres", include_in_schema=False)
     def test_ui() -> FileResponse:
         return FileResponse(STATIC_DIR / "test.html")
 

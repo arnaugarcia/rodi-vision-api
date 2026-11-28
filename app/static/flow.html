@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Rodi Vision — Local flow test</title>
+  <style>
+    :root {
+      --yellow: #F6D000;
+      --charcoal: #36373A;
+      --charcoal-2: #404140;
+      --surface: #F5F6F6;
+      --surface-2: #F1F1F1;
+      --muted: #666;
+      --ok: #1b7f4a;
+      --err: #c62828;
+      --warn: #a68500;
+      --border: #d8d8d8;
+      --text: #1a1a1a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+      background: var(--surface);
+      color: var(--text);
+      min-height: 100dvh;
+    }
+    header.app {
+      background: var(--yellow);
+      color: var(--charcoal);
+      padding: 0.85rem 1.25rem;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 1rem;
+      border-bottom: 3px solid var(--charcoal);
+    }
+    header.app .brand { font-weight: 800; font-size: 1.15rem; letter-spacing: 0.02em; }
+    header.app .brand span { font-weight: 500; font-size: 0.72rem; margin-left: 0.4rem; }
+    header.app a { color: var(--charcoal); font-size: 0.85rem; }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 1.25rem; }
+    .steps {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      margin-bottom: 1.25rem;
+    }
+    .step-tab {
+      flex: 1;
+      min-width: 140px;
+      border: 1px solid var(--border);
+      background: #fff;
+      padding: 0.7rem 0.85rem;
+      border-radius: 10px;
+      cursor: pointer;
+      text-align: left;
+    }
+    .step-tab.active {
+      border-color: var(--charcoal);
+      box-shadow: inset 0 3px 0 var(--yellow);
+      font-weight: 700;
+    }
+    .step-tab .n { font-size: 0.72rem; color: var(--muted); display: block; }
+    .panel {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.1rem 1.2rem 1.3rem;
+      box-shadow: 0 1px 0 rgba(0,0,0,0.03);
+    }
+    h2 { margin: 0 0 0.35rem; font-size: 1.25rem; }
+    .sub { margin: 0 0 1rem; color: var(--muted); font-size: 0.92rem; }
+    label { display: block; font-size: 0.78rem; font-weight: 700; color: var(--muted); margin: 0.7rem 0 0.3rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    input[type=text], select {
+      width: 100%;
+      padding: 0.65rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-family: ui-monospace, Menlo, monospace;
+    }
+    .row { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: end; }
+    .row > * { flex: 1; min-width: 180px; }
+    .actions { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 1rem; }
+    button, .file-btn {
+      border: 0;
+      border-radius: 999px;
+      padding: 0.65rem 1.1rem;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.92rem;
+      background: var(--charcoal);
+      color: #fff;
+    }
+    button.primary { background: var(--yellow); color: var(--charcoal); }
+    button.ghost, .file-btn {
+      background: #fff;
+      color: var(--charcoal);
+      border: 1px solid var(--border);
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .file-btn { display: inline-flex; align-items: center; }
+    .file-btn input { display: none; }
+    .grid-tyres {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.65rem;
+      margin: 0.85rem 0 1rem;
+    }
+    @media (max-width: 640px) { .grid-tyres { grid-template-columns: 1fr; } }
+    .tyre-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.75rem;
+      background: var(--surface);
+      cursor: pointer;
+    }
+    .tyre-card.selected { outline: 2px solid var(--yellow); background: #fffbe8; }
+    .tyre-card .pos { font-weight: 800; font-size: 0.85rem; }
+    .tyre-card .meta { font-size: 0.78rem; color: var(--muted); margin-top: 0.25rem; word-break: break-all; }
+    .badge {
+      display: inline-block;
+      font-size: 0.7rem;
+      font-weight: 800;
+      padding: 0.15rem 0.45rem;
+      border-radius: 999px;
+      margin-top: 0.4rem;
+    }
+    .badge.ok { background: #d9f5e5; color: var(--ok); }
+    .badge.partial { background: #fff3bf; color: var(--warn); }
+    .badge.empty { background: #eee; color: var(--muted); }
+    .log {
+      margin-top: 1rem;
+      background: var(--charcoal);
+      color: #f5f5f5;
+      border-radius: 10px;
+      padding: 0.75rem 0.9rem;
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: 0.75rem;
+      max-height: 220px;
+      overflow: auto;
+      white-space: pre-wrap;
+    }
+    .err { color: var(--err); font-weight: 600; margin-top: 0.75rem; }
+    .okmsg { color: var(--ok); font-weight: 600; margin-top: 0.75rem; }
+    .preview {
+      margin-top: 0.75rem;
+      max-width: 100%;
+      max-height: 220px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      display: none;
+    }
+    .kv { font-size: 0.9rem; line-height: 1.45; }
+    .kv b { color: var(--charcoal); }
+    .hidden { display: none !important; }
+    .chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.5rem; }
+    .chip { background: var(--surface-2); border-radius: 999px; padding: 0.2rem 0.55rem; font-size: 0.75rem; }
+  </style>
+</head>
+<body>
+  <header class="app">
+    <div class="brand">RODI <span>MOTOR SERVICES · Vision local test</span></div>
+    <div>
+      <a href="/docs" target="_blank">Swagger</a>
+      · <a href="/vehicles">old vehicle UI</a>
+      · <a href="/tyres">old tyre UI</a>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="steps">
+      <button type="button" class="step-tab active" data-step="1"><span class="n">Paso 1</span>Vehículo</button>
+      <button type="button" class="step-tab" data-step="2"><span class="n">Paso 2</span>Neumáticos</button>
+      <button type="button" class="step-tab" data-step="3"><span class="n">Paso 3</span>Informe vídeo</button>
+    </div>
+
+    <!-- STEP 1 -->
+    <section id="step1" class="panel">
+      <h2>Registrar vehículo</h2>
+      <p class="sub">Sube una foto de matrícula (o escribe la placa). Se crean 4 stubs de neumático.</p>
+      <div class="row">
+        <div>
+          <label>Placa (opcional)</label>
+          <input id="plate" type="text" placeholder="1234ABC / 0000BBB (mock)" />
+        </div>
+        <div>
+          <label>Foto matrícula</label>
+          <label class="file-btn">Elegir imagen
+            <input id="plateFile" type="file" accept="image/*" capture="environment" />
+          </label>
+        </div>
+      </div>
+      <img id="platePreview" class="preview" alt="preview" />
+      <div class="actions">
+        <button type="button" class="primary" id="btnRegister">Registrar</button>
+        <button type="button" class="ghost" id="btnLoadVehicle">Cargar vehicleId existente</button>
+      </div>
+      <div id="vehicleOut" class="kv" style="margin-top:1rem;"></div>
+      <p id="step1Err" class="err" hidden></p>
+    </section>
+
+    <!-- STEP 2 -->
+    <section id="step2" class="panel hidden">
+      <h2>Analizar neumáticos</h2>
+      <p class="sub">Elige una posición, sube foto de flanco y repite hasta que <code>missing</code> esté vacío.</p>
+      <div id="tyreGrid" class="grid-tyres"></div>
+      <div class="row">
+        <div>
+          <label>Foto flanco</label>
+          <label class="file-btn">Elegir imagen
+            <input id="tyreFile" type="file" accept="image/*" capture="environment" />
+          </label>
+        </div>
+      </div>
+      <img id="tyrePreview" class="preview" alt="preview" />
+      <div class="actions">
+        <button type="button" class="primary" id="btnAnalyze" disabled>Analizar flanco</button>
+        <button type="button" class="ghost" id="btnRefreshTyres">Refrescar lista</button>
+        <button type="button" class="ghost" id="btnToReport">Ir a informe →</button>
+      </div>
+      <div id="tyreOut" class="kv" style="margin-top:1rem;"></div>
+      <p id="step2Err" class="err" hidden></p>
+    </section>
+
+    <!-- STEP 3 -->
+    <section id="step3" class="panel hidden">
+      <h2>Informe de inspección (vídeo)</h2>
+      <p class="sub">Sube un walk-around. Whisper + hallazgos → PDF (email si SMTP está configurado).</p>
+      <div class="row">
+        <div>
+          <label>Vídeo</label>
+          <label class="file-btn">Elegir vídeo
+            <input id="videoFile" type="file" accept="video/*" capture="environment" />
+          </label>
+        </div>
+        <div>
+          <label>Email (opcional)</label>
+          <input id="emailTo" type="text" placeholder="default REPORT_EMAIL_TO" />
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="primary" id="btnReport" disabled>Enviar vídeo</button>
+        <button type="button" class="ghost" id="btnPoll" disabled>Consultar estado</button>
+        <a id="pdfLink" class="file-btn hidden" href="#" target="_blank">Abrir PDF</a>
+      </div>
+      <div id="reportOut" class="kv" style="margin-top:1rem;"></div>
+      <p id="step3Err" class="err" hidden></p>
+      <p id="step3Ok" class="okmsg" hidden></p>
+    </section>
+
+    <div class="log" id="log">Listo. Empieza por el paso 1.</div>
+  </div>
+
+  <script>
+    const state = {
+      vehicleId: null,
+      vehicle: null,
+      tyres: [],
+      selectedTyreId: null,
+      reportId: null,
+      pollTimer: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const logEl = $("log");
+
+    function log(msg) {
+      const t = new Date().toLocaleTimeString();
+      logEl.textContent = `[${t}] ${msg}\n` + logEl.textContent;
+    }
+
+    function showErr(id, msg) {
+      const el = $(id);
+      el.hidden = !msg;
+      el.textContent = msg || "";
+    }
+
+    function setStep(n) {
+      document.querySelectorAll(".step-tab").forEach((b) => {
+        b.classList.toggle("active", b.dataset.step === String(n));
+      });
+      $("step1").classList.toggle("hidden", n !== 1);
+      $("step2").classList.toggle("hidden", n !== 2);
+      $("step3").classList.toggle("hidden", n !== 3);
+    }
+
+    document.querySelectorAll(".step-tab").forEach((b) => {
+      b.addEventListener("click", () => {
+        const n = Number(b.dataset.step);
+        if (n > 1 && !state.vehicleId) {
+          showErr("step1Err", "Registra o carga un vehículo primero.");
+          setStep(1);
+          return;
+        }
+        setStep(n);
+        if (n === 2) refreshTyres();
+      });
+    });
+
+    function preview(input, img) {
+      input.addEventListener("change", () => {
+        const f = input.files?.[0];
+        if (!f) { img.style.display = "none"; return; }
+        img.src = URL.createObjectURL(f);
+        img.style.display = "block";
+      });
+    }
+    preview($("plateFile"), $("platePreview"));
+    preview($("tyreFile"), $("tyrePreview"));
+
+    function renderVehicle() {
+      const v = state.vehicle || {};
+      $("vehicleOut").innerHTML = `
+        <div><b>vehicleId</b>: <code>${state.vehicleId || "—"}</code></div>
+        <div><b>Placa</b>: ${v.plate || "—"} · <b>Marca</b>: ${v.brand || "—"} · <b>Modelo</b>: ${v.model || "—"}</div>
+        <div><b>VIN</b>: ${v.vin || "—"} · <b>Combustible</b>: ${v.fuelType || "—"}</div>
+        <div class="chips">${(v.tires || []).map((t) =>
+          `<span class="chip">${t.position}<br/><code style="font-size:0.65rem">${(t.tyreId||"").slice(0,8)}…</code></span>`
+        ).join("")}</div>
+      `;
+    }
+
+    function tyreStatus(t) {
+      const d = t.data || {};
+      const missing = t.missing || [];
+      if (d.width && d.aspectRatio && d.rimDiameter && missing.length === 0) return ["ok", "Completo"];
+      if (d.width || d.brand || missing.length) return ["partial", "Parcial"];
+      return ["empty", "Sin datos"];
+    }
+
+    function renderTyres() {
+      const grid = $("tyreGrid");
+      grid.innerHTML = "";
+      for (const t of state.tyres) {
+        const [cls, label] = tyreStatus(t);
+        const d = t.data || {};
+        const size = d.width && d.aspectRatio && d.rimDiameter
+          ? `${d.width}/${d.aspectRatio}${d.construction || "R"}${d.rimDiameter}`
+          : "—";
+        const card = document.createElement("div");
+        card.className = "tyre-card" + (t.tyreId === state.selectedTyreId ? " selected" : "");
+        card.innerHTML = `
+          <div class="pos">${t.position}</div>
+          <div class="meta">${size} · ${d.brand || "sin marca"}</div>
+          <div class="meta"><code>${t.tyreId}</code></div>
+          <span class="badge ${cls}">${label}</span>
+        `;
+        card.addEventListener("click", () => {
+          state.selectedTyreId = t.tyreId;
+          $("btnAnalyze").disabled = !($("tyreFile").files?.[0] && state.selectedTyreId);
+          renderTyres();
+        });
+        grid.appendChild(card);
+      }
+      $("btnAnalyze").disabled = !(state.selectedTyreId && $("tyreFile").files?.[0]);
+    }
+
+    $("tyreFile").addEventListener("change", () => {
+      $("btnAnalyze").disabled = !(state.selectedTyreId && $("tyreFile").files?.[0]);
+    });
+    $("videoFile").addEventListener("change", () => {
+      $("btnReport").disabled = !($("videoFile").files?.[0] && state.vehicleId);
+    });
+
+    async function registerVehicle() {
+      showErr("step1Err", "");
+      const file = $("plateFile").files?.[0];
+      if (!file) { showErr("step1Err", "Selecciona una foto de matrícula."); return; }
+      const form = new FormData();
+      form.append("file", file, file.name || "plate.jpg");
+      const plate = $("plate").value.trim();
+      if (plate) form.append("plate", plate);
+      $("btnRegister").disabled = true;
+      log(`POST /api/vehicles plate=${plate || "(OCR)"}`);
+      try {
+        const res = await fetch("/api/vehicles", { method: "POST", body: form });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+        state.vehicleId = body.id;
+        state.vehicle = body.vehicle;
+        state.selectedTyreId = body.vehicle?.tires?.[0]?.tyreId || null;
+        renderVehicle();
+        log(`Vehicle OK ${state.vehicleId} plate=${body.vehicle?.plate}`);
+        setStep(2);
+        await refreshTyres();
+      } catch (e) {
+        showErr("step1Err", e.message || String(e));
+        log(`ERROR register: ${e.message || e}`);
+      } finally {
+        $("btnRegister").disabled = false;
+      }
+    }
+
+    async function loadExistingVehicle() {
+      showErr("step1Err", "");
+      const id = prompt("vehicleId");
+      if (!id) return;
+      log(`GET /api/vehicles/${id}`);
+      try {
+        const res = await fetch(`/api/vehicles/${encodeURIComponent(id)}`);
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+        state.vehicleId = body.id;
+        state.vehicle = body.vehicle;
+        state.selectedTyreId = body.vehicle?.tires?.[0]?.tyreId || null;
+        renderVehicle();
+        setStep(2);
+        await refreshTyres();
+      } catch (e) {
+        showErr("step1Err", e.message || String(e));
+      }
+    }
+
+    async function refreshTyres() {
+      if (!state.vehicleId) return;
+      showErr("step2Err", "");
+      log(`GET /api/vehicles/${state.vehicleId}/tyres`);
+      try {
+        const res = await fetch(`/api/vehicles/${encodeURIComponent(state.vehicleId)}/tyres`);
+        const body = await res.json().catch(() => ([]));
+        if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+        state.tyres = body;
+        if (!state.selectedTyreId && body[0]) state.selectedTyreId = body[0].tyreId;
+        renderTyres();
+      } catch (e) {
+        showErr("step2Err", e.message || String(e));
+      }
+    }
+
+    async function analyzeTyre() {
+      showErr("step2Err", "");
+      const file = $("tyreFile").files?.[0];
+      if (!file || !state.selectedTyreId || !state.vehicleId) {
+        showErr("step2Err", "Elige neumático y foto.");
+        return;
+      }
+      const form = new FormData();
+      form.append("file", file, file.name || "sidewall.jpg");
+      form.append("tyreId", state.selectedTyreId);
+      $("btnAnalyze").disabled = true;
+      log(`POST .../tyres/analyze tyreId=${state.selectedTyreId}`);
+      try {
+        const res = await fetch(
+          `/api/vehicles/${encodeURIComponent(state.vehicleId)}/tyres/analyze`,
+          { method: "POST", body: form }
+        );
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok && res.status !== 202) throw new Error(body.detail || `HTTP ${res.status}`);
+        const missing = body.missing || [];
+        $("tyreOut").innerHTML = `
+          <div><b>Status</b>: ${res.status} · <b>Posición</b>: ${body.position || "—"}</div>
+          <div><b>Medida</b>: ${body.data?.width || "—"}/${body.data?.aspectRatio || "—"}R${body.data?.rimDiameter || "—"}
+            · <b>Marca</b>: ${body.data?.brand || "—"}</div>
+          <div><b>missing</b>: ${missing.length ? missing.join(", ") : "[] (completo)"}</div>
+        `;
+        log(`Analyze ${res.status} missing=[${missing}]`);
+        await refreshTyres();
+      } catch (e) {
+        showErr("step2Err", e.message || String(e));
+        log(`ERROR analyze: ${e.message || e}`);
+      } finally {
+        $("btnAnalyze").disabled = !(state.selectedTyreId && $("tyreFile").files?.[0]);
+      }
+    }
+
+    async function submitReport() {
+      showErr("step3Err", "");
+      $("step3Ok").hidden = true;
+      const file = $("videoFile").files?.[0];
+      if (!file || !state.vehicleId) return;
+      const form = new FormData();
+      form.append("file", file, file.name || "walk.mp4");
+      const email = $("emailTo").value.trim();
+      if (email) form.append("emailTo", email);
+      $("btnReport").disabled = true;
+      log(`POST .../reports/video (${file.name}, ${file.size} bytes)`);
+      try {
+        const res = await fetch(
+          `/api/vehicles/${encodeURIComponent(state.vehicleId)}/reports/video`,
+          { method: "POST", body: form }
+        );
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+        state.reportId = body.reportId;
+        $("btnPoll").disabled = false;
+        $("pdfLink").classList.add("hidden");
+        $("reportOut").innerHTML = `<div><b>reportId</b>: <code>${body.reportId}</code></div>
+          <div><b>status</b>: ${body.status} · email → ${body.emailTo}</div>`;
+        log(`Report accepted ${body.reportId}`);
+        startPolling();
+      } catch (e) {
+        showErr("step3Err", e.message || String(e));
+        log(`ERROR report: ${e.message || e}`);
+      } finally {
+        $("btnReport").disabled = !($("videoFile").files?.[0] && state.vehicleId);
+      }
+    }
+
+    async function pollReport() {
+      if (!state.vehicleId || !state.reportId) return;
+      showErr("step3Err", "");
+      try {
+        const res = await fetch(
+          `/api/vehicles/${encodeURIComponent(state.vehicleId)}/reports/${encodeURIComponent(state.reportId)}`
+        );
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+        $("reportOut").innerHTML = `
+          <div><b>status</b>: ${body.status} · <b>km</b>: ${body.kilometers ?? "—"} · <b>emailSent</b>: ${body.emailSent}</div>
+          <div><b>findings</b>: ${(body.findings || []).length}</div>
+          <div><b>transcript</b>: ${(body.transcript || "").slice(0, 280) || "(vacío)"}</div>
+          ${body.error ? `<div class="err">${body.error}</div>` : ""}
+          ${body.extras?.emailError ? `<div class="err">email: ${body.extras.emailError}</div>` : ""}
+        `;
+        log(`Report ${body.status} findings=${(body.findings||[]).length}`);
+        if (body.pdfReady) {
+          const href = `/api/vehicles/${encodeURIComponent(state.vehicleId)}/reports/${encodeURIComponent(state.reportId)}/pdf`;
+          $("pdfLink").href = href;
+          $("pdfLink").classList.remove("hidden");
+          $("step3Ok").hidden = false;
+          $("step3Ok").textContent = "PDF listo — ábrelo o comprueba el email.";
+          stopPolling();
+        }
+        if (body.status === "failed") stopPolling();
+      } catch (e) {
+        showErr("step3Err", e.message || String(e));
+        stopPolling();
+      }
+    }
+
+    function startPolling() {
+      stopPolling();
+      pollReport();
+      state.pollTimer = setInterval(pollReport, 2500);
+    }
+    function stopPolling() {
+      if (state.pollTimer) clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
+
+    $("btnRegister").addEventListener("click", registerVehicle);
+    $("btnLoadVehicle").addEventListener("click", loadExistingVehicle);
+    $("btnAnalyze").addEventListener("click", analyzeTyre);
+    $("btnRefreshTyres").addEventListener("click", refreshTyres);
+    $("btnToReport").addEventListener("click", () => setStep(3));
+    $("btnReport").addEventListener("click", submitReport);
+    $("btnPoll").addEventListener("click", pollReport);
+  </script>
+</body>
+</html>
