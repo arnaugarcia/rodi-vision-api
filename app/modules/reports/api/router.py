@@ -2,8 +2,16 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Form,
+    HTTPException,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import FileResponse, RedirectResponse
 
 from app.modules.reports.adapters.ffmpeg_frames import FfmpegFrameExtractor
@@ -17,6 +25,8 @@ from app.modules.reports.adapters.sqlite_report_repository import (
 )
 from app.modules.reports.adapters.whisper_transcription import WhisperTranscription
 from app.modules.reports.api.dto import (
+    CreateVideoReportRequest,
+    GenerateReportRequest,
     ReportAcceptedResponse,
     ReportStatusResponse,
     report_to_status,
@@ -39,6 +49,7 @@ _repo = SqliteReportRepository()
 
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"}
 _READ_CHUNK = 1024 * 1024
+_MultipartForm = Form(media_type="multipart/form-data")
 
 
 async def _read_video_capped(upload: UploadFile, max_bytes: int) -> bytes:
@@ -127,29 +138,16 @@ def _require_report_for_vehicle(vehicle_id: str, report_id: str) -> InspectionRe
         "(Whisper → findings → PDF → email). "
         "Set `generateReport=false` to only analyze the video "
         "(transcript / findings / playable URL); then call "
-        "`POST .../reports/{reportId}/generate` when you want the PDF. "
+        "`POST .../reports/{reportId}` when you want the PDF. "
         "Poll `GET .../reports/{reportId}` — use `canGenerateReport` "
-        "to know if generate can be requested (no extra endpoint needed for that check)."
+        "to know if generate can be requested."
     ),
 )
 async def create_video_report(
     vehicle_id: str,
     request: Request,
     background_tasks: BackgroundTasks,
-    file: UploadFile = File(..., description="Inspection video (mp4/mov/webm/…)"),
-    email_to: str | None = Form(
-        default=None,
-        alias="emailTo",
-        description="Override recipient (default REPORT_EMAIL_TO)",
-    ),
-    generate_report: bool = Form(
-        default=True,
-        alias="generateReport",
-        description=(
-            "true (default): analyze + PDF + email. "
-            "false: upload + analyze only; PDF later via POST .../generate"
-        ),
-    ),
+    body: Annotated[CreateVideoReportRequest, _MultipartForm],
 ) -> ReportAcceptedResponse:
     _require_vehicle(vehicle_id)
 
@@ -169,7 +167,7 @@ async def create_video_report(
         except ValueError:
             pass
 
-    filename = file.filename or "video.mp4"
+    filename = body.file.filename or "video.mp4"
     suffix = Path(filename).suffix.lower() or ".mp4"
     if suffix not in _VIDEO_SUFFIXES:
         raise HTTPException(
@@ -177,7 +175,7 @@ async def create_video_report(
             detail=f"Unsupported video type '{suffix}'. Use: {sorted(_VIDEO_SUFFIXES)}",
         )
 
-    data = await _read_video_capped(file, max_bytes)
+    data = await _read_video_capped(body.file, max_bytes)
     if not data:
         raise HTTPException(status_code=400, detail="Empty video upload")
 
@@ -187,7 +185,7 @@ async def create_video_report(
     except Exception:  # noqa: BLE001
         logger.exception("Pre-upload prune failed (continuing)")
 
-    to = (email_to or "").strip() or default_report_email()
+    to = (body.email_to or "").strip() or default_report_email()
     report = InspectionReport.create(video_path="", vehicle_id=vehicle_id, email_to=to)
     video_path = _repo.store_video(report.id, data, suffix)
     report.video_path = str(video_path)
@@ -197,11 +195,11 @@ async def create_video_report(
         "Accepted video report_id=%s bytes=%d generate_report=%s vehicle_id=%s email_to=%s",
         report.id,
         len(data),
-        generate_report,
+        body.generate_report,
         vehicle_id,
         to,
     )
-    if generate_report:
+    if body.generate_report:
         background_tasks.add_task(_run_full_pipeline, report.id)
         message = (
             "Full processing started (analyze + PDF + email). Poll "
@@ -212,20 +210,20 @@ async def create_video_report(
         message = (
             "Video accepted — analysis started (no PDF yet). Poll GET for "
             "status=analyzed / canGenerateReport=true, then "
-            "POST /api/vehicles/{vehicleId}/reports/{reportId}/generate."
+            "POST /api/vehicles/{vehicleId}/reports/{reportId}."
         )
 
     return ReportAcceptedResponse(
         reportId=report.id,
         status=report.status.value,
         emailTo=to,
-        generateReport=generate_report,
+        generateReport=body.generate_report,
         message=message,
     )
 
 
 @router.post(
-    "/{report_id}/generate",
+    "/{report_id}",
     response_model=ReportAcceptedResponse,
     status_code=202,
     summary="Generate PDF + email for an uploaded/analyzed video",
@@ -239,11 +237,7 @@ async def generate_report(
     vehicle_id: str,
     report_id: str,
     background_tasks: BackgroundTasks,
-    email_to: str | None = Form(
-        default=None,
-        alias="emailTo",
-        description="Optional recipient override before generating",
-    ),
+    body: Annotated[GenerateReportRequest, _MultipartForm],
 ) -> ReportAcceptedResponse:
     from app.modules.reports.application.process_video_report import can_generate_report
     from app.modules.reports.domain.report import ReportStatus
@@ -264,8 +258,8 @@ async def generate_report(
             ),
         )
 
-    if email_to and email_to.strip():
-        report.email_to = email_to.strip()
+    if body.email_to and body.email_to.strip():
+        report.email_to = body.email_to.strip()
         _repo.save(report)
 
     to = (report.email_to or "").strip() or default_report_email()

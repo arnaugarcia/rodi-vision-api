@@ -273,7 +273,7 @@ class ProcessVideoReport:
 
 
 def can_generate_report(report: InspectionReport, *, has_video_file: bool) -> bool:
-    """Whether POST .../generate can be accepted now."""
+    """Whether POST .../reports/{reportId} (PDF generate) can be accepted now."""
     if report.status == ReportStatus.PROCESSING:
         return False
     if report.status == ReportStatus.ANALYZED:

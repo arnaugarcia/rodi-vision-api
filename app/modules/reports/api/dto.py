@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Annotated
 
+from fastapi import File, Form, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.modules.reports.application.process_video_report import can_generate_report
@@ -16,6 +18,48 @@ class FindingDto(BaseModel):
     timestamp_sec: float = Field(alias="timestampSec")
     severity: str | None = None
     frame_path: str | None = Field(default=None, alias="framePath")
+
+
+class CreateVideoReportRequest(BaseModel):
+    """Multipart body for uploading an inspection / 360 video."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    file: Annotated[
+        UploadFile,
+        File(description="Inspection video (mp4/mov/webm/…)"),
+    ]
+    email_to: Annotated[
+        str | None,
+        Form(
+            alias="emailTo",
+            description="Override recipient (default REPORT_EMAIL_TO)",
+        ),
+    ] = None
+    generate_report: Annotated[
+        bool,
+        Form(
+            alias="generateReport",
+            description=(
+                "true (default): analyze + PDF + email. "
+                "false: analyze only; PDF later via POST .../reports/{reportId}"
+            ),
+        ),
+    ] = True
+
+
+class GenerateReportRequest(BaseModel):
+    """Optional form body when requesting PDF + email for an analyzed report."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    email_to: Annotated[
+        str | None,
+        Form(
+            alias="emailTo",
+            description="Optional recipient override before generating",
+        ),
+    ] = None
 
 
 class ReportAcceptedResponse(BaseModel):
@@ -44,7 +88,7 @@ class ReportStatusResponse(BaseModel):
     video_uploaded: bool = Field(alias="videoUploaded")
     can_generate_report: bool = Field(
         alias="canGenerateReport",
-        description="True when POST .../reports/{reportId}/generate can be called",
+        description="True when POST .../reports/{reportId} can be called",
     )
     error: str | None = None
     created_at: datetime = Field(alias="createdAt")

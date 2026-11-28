@@ -1,15 +1,20 @@
 from __future__ import annotations
 
 from io import BytesIO
+from typing import Annotated
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Form, HTTPException, status
 from PIL import Image, UnidentifiedImageError
 
 from app.modules.tyres.adapters.sqlite_tyre_repository import SqliteTyreRepository
 from app.modules.vehicles.adapters.plate_ocr import resolve_plate_ocr
 from app.modules.vehicles.adapters.sqlite_vehicle_repository import SqliteVehicleRepository
 from app.modules.vehicles.adapters.vehicle_lookup import resolve_lookup_provider
-from app.modules.vehicles.api.dto import RegisterVehicleResponse, VehicleRecordResponse
+from app.modules.vehicles.api.dto import (
+    RegisterVehicleRequest,
+    RegisterVehicleResponse,
+    VehicleRecordResponse,
+)
 from app.modules.vehicles.application.get_vehicle import GetVehicle
 from app.modules.vehicles.application.register_vehicle import RegisterVehicle
 from app.shared.imaging import normalize_image
@@ -18,6 +23,7 @@ router = APIRouter(prefix="/api/vehicles", tags=["vehicles"])
 
 _tyre_repo = SqliteTyreRepository()
 _vehicle_repo = SqliteVehicleRepository(tyre_repo=_tyre_repo)
+_MultipartForm = Form(media_type="multipart/form-data")
 
 
 def _register_uc() -> RegisterVehicle:
@@ -41,14 +47,9 @@ def _register_uc() -> RegisterVehicle:
     ),
 )
 async def register_vehicle(
-    file: UploadFile = File(..., description="Plate / vehicle JPEG or PNG"),
-    plate: str | None = Form(
-        default=None,
-        description="Optional plate (e.g. 1234ABC). OCR used when omitted.",
-        examples=["1234ABC"],
-    ),
+    body: Annotated[RegisterVehicleRequest, _MultipartForm],
 ) -> RegisterVehicleResponse:
-    raw = await file.read()
+    raw = await body.file.read()
     if not raw:
         raise HTTPException(status_code=400, detail="Empty file upload")
     try:
@@ -62,8 +63,8 @@ async def register_vehicle(
         result = _register_uc().execute(
             image=image,
             image_bytes=raw,
-            filename=file.filename,
-            plate=plate,
+            filename=body.file.filename,
+            plate=body.plate,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -1,11 +1,14 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
+from typing import Annotated
+
+from fastapi import APIRouter, Form, HTTPException, Response
 
 from app.modules.tyres.adapters.sqlite_tyre_repository import SqliteTyreRepository
 from app.modules.tyres.adapters.vision_factory import resolve_vision_provider
 from app.modules.tyres.api.dto import (
     AnalyzeResponse,
+    AnalyzeTyreRequest,
     TyreRecordResponse,
     tyre_to_analyze_response,
     tyre_to_record_response,
@@ -23,6 +26,7 @@ router = APIRouter(
 )
 _tyre_repo = SqliteTyreRepository()
 _vehicle_repo = SqliteVehicleRepository(tyre_repo=_tyre_repo)
+_MultipartForm = Form(media_type="multipart/form-data")
 
 
 def _require_vehicle(vehicle_id: str) -> None:
@@ -72,19 +76,14 @@ async def list_vehicle_tyres(vehicle_id: str) -> list[TyreRecordResponse]:
 async def analyze_tyre(
     vehicle_id: str,
     response: Response,
-    file: UploadFile = File(..., description="Sidewall JPEG/PNG"),
-    tyre_id: str = Form(
-        ...,
-        alias="tyreId",
-        description="Tyre stub id from this vehicle’s `tires[].tyreId`.",
-    ),
+    body: Annotated[AnalyzeTyreRequest, _MultipartForm],
 ) -> AnalyzeResponse:
-    _require_tyre_for_vehicle(vehicle_id, tyre_id)
-    image = await load_image(file)
+    _require_tyre_for_vehicle(vehicle_id, body.tyre_id)
+    image = await load_image(body.file)
     try:
         vision = resolve_vision_provider()
         result = AnalyzeTyre(tyres=_tyre_repo, vision=vision).execute(
-            tyre_id=tyre_id, image=image
+            tyre_id=body.tyre_id, image=image
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

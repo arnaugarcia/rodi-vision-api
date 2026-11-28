@@ -1,9 +1,30 @@
 from __future__ import annotations
 
+from typing import Annotated
+
+from fastapi import File, Form, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.modules.tyres.domain.analysis import MissingField
 from app.modules.tyres.domain.tyre import Tyre, TyrePosition
+
+
+class AnalyzeTyreRequest(BaseModel):
+    """Multipart body for sidewall analysis."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    file: Annotated[
+        UploadFile,
+        File(description="Sidewall JPEG/PNG"),
+    ]
+    tyre_id: Annotated[
+        str,
+        Form(
+            alias="tyreId",
+            description="Tyre stub id from this vehicle’s `tires[].tyreId`.",
+        ),
+    ]
 
 
 class DotCodeDto(BaseModel):
