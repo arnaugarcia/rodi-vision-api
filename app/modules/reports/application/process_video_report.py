@@ -221,13 +221,18 @@ class ProcessVideoReport:
 
             report.mark_ready()
             self._reports.save(report)
-            # Always free local video after PDF; cloud URL (or API fallback) remains in extras.
+            # Drop frames/audio always. Drop local video when it already lives in cloud.
+            cloud = (report.extras or {}).get("videoStorage") in {"s3", "r2"}
             try:
-                self._reports.delete_local_video(report.id)
-                freed = self._reports.delete_heavy_media(report.id, keep_video=False)
+                if cloud:
+                    self._reports.delete_local_video(report.id)
+                freed = self._reports.delete_heavy_media(
+                    report.id, keep_video=not cloud
+                )
                 logger.info(
-                    "Post-ready media prune report_id=%s freed_bytes=%d",
+                    "Post-ready media prune report_id=%s cloud=%s freed_bytes=%d",
                     report.id,
+                    cloud,
                     freed,
                 )
             except Exception:  # noqa: BLE001
