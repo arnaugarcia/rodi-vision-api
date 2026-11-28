@@ -142,6 +142,31 @@ class SqliteReportRepository:
                     return path
         return None
 
+    def delete_local_video(self, report_id: str) -> int:
+        """Delete only the local video file(s); keep frames/PDF. Returns bytes freed."""
+        folder = data_dir() / "reports" / report_id
+        if not folder.is_dir():
+            return 0
+        freed = 0
+        for child in list(folder.iterdir()):
+            name = child.name.lower()
+            is_video = name.startswith("video") or name.endswith(
+                (".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v")
+            )
+            if not is_video or not child.is_file():
+                continue
+            try:
+                size = child.stat().st_size
+                child.unlink(missing_ok=True)
+                freed += size
+            except OSError as exc:
+                logger.warning("Could not delete local video %s: %s", child, exc)
+        if freed:
+            logger.info(
+                "Deleted local video report_id=%s freed_bytes=%d", report_id, freed
+            )
+        return freed
+
     def prune_old_media(self) -> dict[str, int]:
         """
         Drop heavy media for old reports + orphan folders.

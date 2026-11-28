@@ -132,6 +132,17 @@ class ProcessVideoReport:
                     published.get("videoStorage"),
                     published.get("videoUrl"),
                 )
+                # After cloud upload, drop the local copy — PDF/email use videoUrl.
+                if published.get("videoStorage") in {"s3", "r2"}:
+                    freed = self._reports.delete_local_video(report.id)
+                    report.extras = {
+                        **(report.extras or {}),
+                        "localVideoDeleted": True,
+                        "localVideoFreedBytes": freed,
+                    }
+                    # Keep a logical path marker; file is gone (playback via cloud URL).
+                    report.video_path = published.get("videoUrl") or report.video_path
+                    self._reports.save(report)
             except Exception:  # noqa: BLE001
                 logger.exception("Video publish failed report_id=%s", report.id)
 
@@ -210,15 +221,13 @@ class ProcessVideoReport:
 
             report.mark_ready()
             self._reports.save(report)
-            keep_video = (report.extras or {}).get("videoStorage", "local") == "local"
+            # Always free local video after PDF; cloud URL (or API fallback) remains in extras.
             try:
-                freed = self._reports.delete_heavy_media(
-                    report.id, keep_video=keep_video
-                )
+                self._reports.delete_local_video(report.id)
+                freed = self._reports.delete_heavy_media(report.id, keep_video=False)
                 logger.info(
-                    "Post-ready media prune report_id=%s keep_video=%s freed_bytes=%d",
+                    "Post-ready media prune report_id=%s freed_bytes=%d",
                     report.id,
-                    keep_video,
                     freed,
                 )
             except Exception:  # noqa: BLE001

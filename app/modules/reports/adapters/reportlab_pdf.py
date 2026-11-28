@@ -95,6 +95,12 @@ class ReportlabPdfBuilder:
         story.append(_summary_cards(report, styles, vehicle=vehicle, tyres=tyres))
         story.append(Spacer(1, 6 * mm))
 
+        story.append(Paragraph("Vídeo 360 / walk-around", styles["section"]))
+        story.append(_yellow_rule())
+        story.append(Spacer(1, 2 * mm))
+        story.append(_video_block(report, styles))
+        story.append(Spacer(1, 6 * mm))
+
         story.append(Paragraph("Vehículo", styles["section"]))
         story.append(_yellow_rule())
         story.append(Spacer(1, 2 * mm))
@@ -140,10 +146,19 @@ class ReportlabPdfBuilder:
             )
 
         if report.extras:
+            skip_extra = {
+                "emailError",
+                "videoUrl",
+                "videoApiUrl",
+                "videoStorage",
+                "videoKey",
+                "localVideoDeleted",
+                "localVideoFreedBytes",
+            }
             extras = [
                 f"<b>{html.escape(str(k))}</b>: {html.escape(str(v))}"
                 for k, v in report.extras.items()
-                if v and k != "emailError"
+                if v and k not in skip_extra
             ]
             email_err = report.extras.get("emailError")
             if extras or email_err:
@@ -280,7 +295,6 @@ def _title_block(
 
     created = _fmt_dt(report.created_at)
     plate = (vehicle or {}).get("plate") or "—"
-    video_url = (report.extras or {}).get("videoUrl")
     meta_bits = [
         f"Matrícula <b>{html.escape(str(plate))}</b>",
         f"ID <font face='Courier'>{html.escape(report.id[:8])}…</font>",
@@ -288,25 +302,66 @@ def _title_block(
         f"Estado: <b>{html.escape(report.status.value)}</b>",
     ]
 
-    blocks = [
+    return [
         Paragraph("Informe de inspección", styles["title"]),
         Paragraph(
             "Revisión guiada por voz · vehículo, neumáticos y hallazgos",
             styles["subtitle"],
         ),
         Paragraph(" · ".join(meta_bits), styles["meta"]),
+        Spacer(1, 1 * mm),
     ]
-    if video_url:
-        safe = html.escape(str(video_url))
-        blocks.append(
-            Paragraph(
-                f'Vídeo 360 / walk-around: <link href="{safe}" color="#1a73e8">'
-                f"<u>reproducir en el navegador</u></link>",
-                styles["meta"],
-            )
+
+
+def _video_block(report: InspectionReport, styles: dict):
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Paragraph, Table, TableStyle
+
+    video_url = (report.extras or {}).get("videoUrl")
+    storage = (report.extras or {}).get("videoStorage") or "local"
+    if not video_url:
+        return Paragraph(
+            "Vídeo aún no publicado. Vuelve a generar el informe tras el upload.",
+            styles["muted"],
         )
-    blocks.append(Spacer(1, 1 * mm))
-    return blocks
+
+    safe = html.escape(str(video_url))
+    rows = [
+        [
+            Paragraph("<b>Reproducir</b>", styles["table_cell"]),
+            Paragraph(
+                f'<link href="{safe}" color="#1a73e8"><u>Abrir vídeo 360</u></link>',
+                styles["table_cell"],
+            ),
+        ],
+        [
+            Paragraph("<b>URL</b>", styles["table_cell"]),
+            Paragraph(
+                f'<font face="Courier" size="7"><link href="{safe}">{safe}</link></font>',
+                styles["table_cell"],
+            ),
+        ],
+        [
+            Paragraph("<b>Almacenamiento</b>", styles["table_cell"]),
+            Paragraph(html.escape(str(storage)), styles["table_cell"]),
+        ],
+    ]
+    table = Table(rows, colWidths=[28 * mm, None])
+    table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), RODI_SURFACE_ALT),
+                ("BOX", (0, 0), (-1, -1), 0.4, RODI_YELLOW),
+                ("INNERGRID", (0, 0), (-1, -1), 0.2, RODI_YELLOW),
+                ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ]
+        )
+    )
+    return table
 
 
 def _summary_cards(
