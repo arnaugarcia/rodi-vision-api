@@ -37,19 +37,20 @@ configure_logging()
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Rodi Vision API",
-        version="0.4.0",
+        version="0.5.0",
         description=(
             "HackEPS 2026 — Rodi Motor Services vision API.\n\n"
             "Docs: https://github.com/arnaugarcia/rodi-vision-docs\n\n"
             "## Vehicles\n"
             "- `POST /api/vehicles` — plate photo → lookup → SQLite + 4 tyre stubs\n"
-            "- `GET /api/vehicles/{id}`\n\n"
+            "- `GET /api/vehicles/{id}`\n"
+            "- `GET /api/vehicles/{id}/tyres` — all tyres for the vehicle\n\n"
             "## Tyres\n"
             "- `POST /api/tyres/analyze` — form `tyreId` + sidewall photo\n"
             "- `GET /api/tyres/{tyreId}`\n\n"
-            "## Reports\n"
-            "- `POST /api/reports/video` — Whisper + findings + PDF emailed\n"
-            "- `GET /api/reports/{reportId}` / `.../pdf`\n"
+            "## Reports (always under a vehicle)\n"
+            "- `POST /api/vehicles/{id}/reports/video`\n"
+            "- `GET /api/vehicles/{id}/reports/{reportId}` / `.../pdf`\n"
         ),
         openapi_tags=[
             {
@@ -59,7 +60,7 @@ def create_app() -> FastAPI:
             {"name": "tyres", "description": "Tyre sidewall recognition (hexagonal module)."},
             {
                 "name": "reports",
-                "description": "Walk-around video → Whisper → PDF report + email.",
+                "description": "Vehicle walk-around video → Whisper → PDF + email.",
             },
             {"name": "health", "description": "Liveness checks."},
         ],

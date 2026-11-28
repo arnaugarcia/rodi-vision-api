@@ -11,6 +11,8 @@ from app.modules.reports.ports.frames import FrameExtractorPort
 from app.modules.reports.ports.pdf import PdfBuilderPort
 from app.modules.reports.ports.repositories import ReportRepository
 from app.modules.reports.ports.transcription import TranscriptionPort
+from app.modules.tyres.ports.repositories import TyreRepository
+from app.modules.vehicles.ports.repositories import VehicleRepository
 
 logger = logging.getLogger("rodi.reports.process")
 
@@ -20,6 +22,8 @@ class ProcessVideoReport:
         self,
         *,
         reports: ReportRepository,
+        vehicles: VehicleRepository,
+        tyres: TyreRepository,
         transcription: TranscriptionPort,
         extraction: ExtractionPort,
         frames: FrameExtractorPort,
@@ -27,6 +31,8 @@ class ProcessVideoReport:
         email: EmailPort,
     ) -> None:
         self._reports = reports
+        self._vehicles = vehicles
+        self._tyres = tyres
         self._transcription = transcription
         self._extraction = extraction
         self._frames = frames
@@ -37,6 +43,19 @@ class ProcessVideoReport:
         report = self._reports.get(report_id)
         if report is None:
             raise LookupError(f"Unknown reportId '{report_id}'")
+        if not report.vehicle_id:
+            raise ValueError("Report is missing required vehicleId")
+
+        vehicle = self._vehicles.get(report.vehicle_id)
+        if vehicle is None:
+            raise LookupError(f"Unknown vehicleId '{report.vehicle_id}'")
+        tyres = self._tyres.list_by_vehicle(report.vehicle_id)
+        logger.info(
+            "Report context vehicle_id=%s plate=%s tyres=%d",
+            vehicle.id,
+            vehicle.plate,
+            len(tyres),
+        )
 
         report.mark_processing()
         self._reports.save(report)
@@ -72,12 +91,6 @@ class ProcessVideoReport:
             frame_dir = self._reports.report_dir(report.id) / "frames"
             frame_dir.mkdir(parents=True, exist_ok=True)
             for idx, finding in enumerate(report.findings):
-                if finding.kind not in {"defect", "odometer"} and finding.kind != "note":
-                    continue
-                # Always grab a frame for defects; odometer/notes too when useful.
-                if finding.kind == "note" and "frame" not in (finding.severity or ""):
-                    # still extract for notes that look visual
-                    pass
                 out = frame_dir / f"frame_{idx:02d}_{int(finding.timestamp_sec * 1000)}.jpg"
                 try:
                     path = self._frames.extract_frame(
@@ -95,21 +108,32 @@ class ProcessVideoReport:
                     )
             self._reports.save(report)
 
+            # Refresh tyres right before PDF so late sidewall analyzes are included.
+            tyres = self._tyres.list_by_vehicle(report.vehicle_id)
+            vehicle = self._vehicles.get(report.vehicle_id) or vehicle
+
             pdf_path = self._reports.report_dir(report.id) / "report.pdf"
-            self._pdf.build(report, pdf_path)
+            self._pdf.build(
+                report,
+                pdf_path,
+                vehicle=vehicle.to_public_dict(),
+                tyres=tyres,
+            )
             report.pdf_path = str(pdf_path)
             self._reports.save(report)
 
             to = report.email_to or default_report_email()
             report.email_to = to
-            subject = f"Rodi inspection report {report.id[:8]}"
+            subject = f"Rodi inspection {vehicle.plate} · {report.id[:8]}"
             if report.kilometers is not None:
                 subject += f" — {report.kilometers} km"
             body = (
                 f"Inspection report {report.id}\n"
+                f"Vehicle: {vehicle.plate} ({vehicle.id})\n"
                 f"Status: ready\n"
                 f"Kilometers: {report.kilometers}\n"
-                f"Findings: {len(report.findings)}\n\n"
+                f"Findings: {len(report.findings)}\n"
+                f"Tyres: {len(tyres)}\n\n"
                 f"Transcript preview:\n{report.transcript[:1500]}\n"
             )
             try:

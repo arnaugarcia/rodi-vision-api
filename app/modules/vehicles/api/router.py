@@ -6,6 +6,8 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 from PIL import Image, UnidentifiedImageError
 
 from app.modules.tyres.adapters.sqlite_tyre_repository import SqliteTyreRepository
+from app.modules.tyres.api.dto import TyreRecordResponse, tyre_to_record_response
+from app.modules.tyres.domain.analysis import missing_fields
 from app.modules.vehicles.adapters.plate_ocr import resolve_plate_ocr
 from app.modules.vehicles.adapters.sqlite_vehicle_repository import SqliteVehicleRepository
 from app.modules.vehicles.adapters.vehicle_lookup import resolve_lookup_provider
@@ -90,3 +92,20 @@ async def get_vehicle(vehicle_id: str) -> VehicleRecordResponse:
         vehicle=vehicle.to_public_dict(),
         createdAt=vehicle.created_at,
     )
+
+
+@router.get(
+    "/{vehicle_id}/tyres",
+    response_model=list[TyreRecordResponse],
+    summary="List tyres for a vehicle",
+    description="Returns the four (or more) tyre stubs/analyses linked to this vehicle.",
+    tags=["tyres"],
+)
+async def list_vehicle_tyres(vehicle_id: str) -> list[TyreRecordResponse]:
+    vehicle = GetVehicle(_vehicle_repo).execute(vehicle_id)
+    if vehicle is None:
+        raise HTTPException(status_code=404, detail="Vehicle not found")
+    tyres = _tyre_repo.list_by_vehicle(vehicle_id)
+    return [
+        tyre_to_record_response(tyre, missing_fields(tyre.analysis)) for tyre in tyres
+    ]

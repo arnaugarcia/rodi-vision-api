@@ -27,9 +27,10 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 | GET | `/api/vehicles/{id}` | Registered vehicle |
 | POST | `/api/tyres/analyze` | Form `tyreId` + sidewall `file` (merge by repeating `tyreId`) |
 | GET | `/api/tyres/{tyreId}` | Tyre record |
-| POST | `/api/reports/video` | Walk-around video → Whisper → PDF emailed |
-| GET | `/api/reports/{id}` | Report status / transcript / findings |
-| GET | `/api/reports/{id}/pdf` | Download PDF when ready |
+| GET | `/api/vehicles/{id}/tyres` | All tyres for the vehicle |
+| POST | `/api/vehicles/{id}/reports/video` | Walk-around video → Whisper → PDF emailed |
+| GET | `/api/vehicles/{id}/reports/{reportId}` | Report status / transcript / findings |
+| GET | `/api/vehicles/{id}/reports/{reportId}/pdf` | Download PDF when ready |
 | GET | `/api/health` | Liveness |
 
 ```bash
@@ -39,9 +40,11 @@ curl -X POST http://localhost:8000/api/vehicles \
 curl -X POST http://localhost:8000/api/tyres/analyze \
   -F "file=@sidewall.jpg" -F "tyreId=<id-from-vehicle.tires>"
 
-curl -X POST http://localhost:8000/api/reports/video \
+curl http://localhost:8000/api/vehicles/<vehicleId>/tyres
+
+curl -X POST http://localhost:8000/api/vehicles/<vehicleId>/reports/video \
   -F "file=@walkaround.mp4"
-# → 202 { reportId } — poll GET /api/reports/{reportId}; PDF emailed when ready
+# → 202 { reportId } — poll …/reports/{reportId}; PDF emailed when ready
 ```
 
 Requires `ffmpeg` on the host. Set `SMTP_USER` / `SMTP_PASSWORD` (Gmail app password) so the PDF is emailed to `REPORT_EMAIL_TO`.

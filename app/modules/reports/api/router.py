@@ -19,10 +19,18 @@ from app.modules.reports.api.dto import (
 )
 from app.modules.reports.application.process_video_report import ProcessVideoReport
 from app.modules.reports.domain.report import InspectionReport
+from app.modules.tyres.adapters.sqlite_tyre_repository import SqliteTyreRepository
+from app.modules.vehicles.adapters.sqlite_vehicle_repository import SqliteVehicleRepository
 
 logger = logging.getLogger("rodi.reports.api")
 
-router = APIRouter(prefix="/api/reports", tags=["reports"])
+# Always scoped to a registered vehicle.
+router = APIRouter(
+    prefix="/api/vehicles/{vehicle_id}/reports",
+    tags=["reports"],
+)
+_tyre_repo = SqliteTyreRepository()
+_vehicle_repo = SqliteVehicleRepository(tyre_repo=_tyre_repo)
 _repo = SqliteReportRepository()
 
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"}
@@ -31,6 +39,8 @@ _VIDEO_SUFFIXES = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"}
 def _pipeline() -> ProcessVideoReport:
     return ProcessVideoReport(
         reports=_repo,
+        vehicles=_vehicle_repo,
+        tyres=_tyre_repo,
         transcription=WhisperTranscription(),
         extraction=resolve_extraction(),
         frames=FfmpegFrameExtractor(),
@@ -47,32 +57,45 @@ def _run_pipeline(report_id: str) -> None:
         logger.exception("Background pipeline crashed report_id=%s", report_id)
 
 
+def _require_vehicle(vehicle_id: str):
+    vehicle = _vehicle_repo.get(vehicle_id)
+    if vehicle is None:
+        raise HTTPException(status_code=404, detail="Vehicle not found")
+    return vehicle
+
+
+def _require_report_for_vehicle(vehicle_id: str, report_id: str) -> InspectionReport:
+    _require_vehicle(vehicle_id)
+    report = _repo.get(report_id)
+    if report is None or report.vehicle_id != vehicle_id:
+        raise HTTPException(status_code=404, detail="Report not found for this vehicle")
+    return report
+
+
 @router.post(
     "/video",
     response_model=ReportAcceptedResponse,
     status_code=202,
-    summary="Process inspection video",
+    summary="Process inspection video for a vehicle",
     description=(
-        "Upload an operator walk-around video. Whisper transcribes speech, "
-        "defects / kilometers are extracted, frames are attached into a PDF, "
-        "and the PDF is emailed (default `REPORT_EMAIL_TO`). "
-        "Processing runs in the background — poll `GET /api/reports/{reportId}`."
+        "Upload an operator walk-around video **for a registered vehicle**. "
+        "Whisper transcribes speech, defects / kilometers are extracted, "
+        "vehicle + tyre data are included in the PDF, and the PDF is emailed. "
+        "Poll `GET /api/vehicles/{vehicleId}/reports/{reportId}`."
     ),
 )
 async def create_video_report(
+    vehicle_id: str,
     background_tasks: BackgroundTasks,
     file: UploadFile = File(..., description="Inspection video (mp4/mov/webm/…)"),
-    vehicle_id: str | None = Form(
-        default=None,
-        alias="vehicleId",
-        description="Optional registered vehicle id",
-    ),
     email_to: str | None = Form(
         default=None,
         alias="emailTo",
         description="Override recipient (default REPORT_EMAIL_TO)",
     ),
 ) -> ReportAcceptedResponse:
+    _require_vehicle(vehicle_id)
+
     filename = file.filename or "video.mp4"
     suffix = Path(filename).suffix.lower() or ".mp4"
     if suffix not in _VIDEO_SUFFIXES:
@@ -104,31 +127,30 @@ async def create_video_report(
         reportId=report.id,
         status=report.status.value,
         emailTo=to,
-        message="Processing started. Poll GET /api/reports/{reportId}; PDF emailed when ready.",
+        message=(
+            "Processing started. Poll "
+            "GET /api/vehicles/{vehicleId}/reports/{reportId}; PDF emailed when ready."
+        ),
     )
 
 
 @router.get(
     "/{report_id}",
     response_model=ReportStatusResponse,
-    summary="Get video report status",
+    summary="Get video report status for a vehicle",
 )
-async def get_report(report_id: str) -> ReportStatusResponse:
-    report = _repo.get(report_id)
-    if report is None:
-        raise HTTPException(status_code=404, detail="Report not found")
+async def get_report(vehicle_id: str, report_id: str) -> ReportStatusResponse:
+    report = _require_report_for_vehicle(vehicle_id, report_id)
     return report_to_status(report)
 
 
 @router.get(
     "/{report_id}/pdf",
-    summary="Download report PDF",
+    summary="Download report PDF for a vehicle",
     responses={404: {"description": "Not found or PDF not ready"}},
 )
-async def get_report_pdf(report_id: str) -> FileResponse:
-    report = _repo.get(report_id)
-    if report is None:
-        raise HTTPException(status_code=404, detail="Report not found")
+async def get_report_pdf(vehicle_id: str, report_id: str) -> FileResponse:
+    report = _require_report_for_vehicle(vehicle_id, report_id)
     if not report.pdf_path or not Path(report.pdf_path).is_file():
         raise HTTPException(status_code=404, detail="PDF not ready yet")
     return FileResponse(
