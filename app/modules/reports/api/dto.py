@@ -38,6 +38,7 @@ class ReportStatusResponse(BaseModel):
     email_to: str | None = Field(default=None, alias="emailTo")
     email_sent: bool = Field(alias="emailSent")
     pdf_ready: bool = Field(alias="pdfReady")
+    video_url: str | None = Field(default=None, alias="videoUrl")
     error: str | None = None
     created_at: datetime = Field(alias="createdAt")
     updated_at: datetime = Field(alias="updatedAt")
@@ -45,6 +46,7 @@ class ReportStatusResponse(BaseModel):
 
 
 def report_to_status(report: InspectionReport) -> ReportStatusResponse:
+    extras = report.extras or {}
     return ReportStatusResponse(
         reportId=report.id,
         status=report.status.value,
@@ -64,8 +66,9 @@ def report_to_status(report: InspectionReport) -> ReportStatusResponse:
         emailTo=report.email_to,
         emailSent=report.email_sent,
         pdfReady=bool(report.pdf_path),
+        videoUrl=extras.get("videoUrl"),
         error=report.error,
         createdAt=report.created_at,
         updatedAt=report.updated_at,
-        extras=report.extras or {},
+        extras=extras,
     )

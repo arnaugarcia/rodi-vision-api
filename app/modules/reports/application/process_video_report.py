@@ -4,6 +4,10 @@ import logging
 from pathlib import Path
 
 from app.modules.reports.adapters.smtp_email import default_report_email
+from app.modules.reports.adapters.video_storage import (
+    public_base_url,
+    publish_inspection_video,
+)
 from app.modules.reports.domain.report import InspectionReport
 from app.modules.reports.ports.email import EmailPort
 from app.modules.reports.ports.extraction import ExtractionPort
@@ -108,6 +112,24 @@ class ProcessVideoReport:
                     )
             self._reports.save(report)
 
+            # Publish 360 / walk-around video for external playback (S3/R2 or public API).
+            try:
+                published = publish_inspection_video(
+                    local_path=video,
+                    vehicle_id=vehicle.id,
+                    report_id=report.id,
+                )
+                report.extras = {**(report.extras or {}), **published}
+                self._reports.save(report)
+                logger.info(
+                    "Video published report_id=%s storage=%s url=%s",
+                    report.id,
+                    published.get("videoStorage"),
+                    published.get("videoUrl"),
+                )
+            except Exception:  # noqa: BLE001
+                logger.exception("Video publish failed report_id=%s", report.id)
+
             # Refresh tyres right before PDF so late sidewall analyzes are included.
             tyres = self._tyres.list_by_vehicle(report.vehicle_id)
             vehicle = self._vehicles.get(report.vehicle_id) or vehicle
@@ -127,13 +149,19 @@ class ProcessVideoReport:
             subject = f"Rodi inspection {vehicle.plate} · {report.id[:8]}"
             if report.kilometers is not None:
                 subject += f" — {report.kilometers} km"
+            video_url = (report.extras or {}).get("videoUrl") or ""
+            pdf_url = (
+                f"{public_base_url()}/api/vehicles/{vehicle.id}/reports/{report.id}/pdf"
+            )
             body = (
                 f"Inspection report {report.id}\n"
                 f"Vehicle: {vehicle.plate} ({vehicle.id})\n"
                 f"Status: ready\n"
                 f"Kilometers: {report.kilometers}\n"
                 f"Findings: {len(report.findings)}\n"
-                f"Tyres: {len(tyres)}\n\n"
+                f"Tyres: {len(tyres)}\n"
+                f"360 video: {video_url or 'n/a'}\n"
+                f"PDF download: {pdf_url}\n\n"
                 f"Transcript preview:\n{report.transcript[:1500]}\n"
             )
             try:
@@ -153,19 +181,28 @@ class ProcessVideoReport:
 
             report.mark_ready()
             self._reports.save(report)
-            # Free disk ASAP — PDF is enough for download / email retries.
+            # Drop frames/audio always. Keep local video when playback is API-hosted.
+            keep_video = (report.extras or {}).get("videoStorage", "local") == "local"
             try:
-                freed = self._reports.delete_heavy_media(report.id)
+                freed = self._reports.delete_heavy_media(
+                    report.id, keep_video=keep_video
+                )
                 logger.info(
-                    "Post-ready media prune report_id=%s freed_bytes=%d",
+                    "Post-ready media prune report_id=%s keep_video=%s freed_bytes=%d",
                     report.id,
+                    keep_video,
                     freed,
                 )
             except Exception:  # noqa: BLE001
                 logger.exception(
                     "Post-ready media prune failed report_id=%s", report.id
                 )
-            logger.info("Report READY report_id=%s pdf=%s", report.id, report.pdf_path)
+            logger.info(
+                "Report READY report_id=%s pdf=%s video=%s",
+                report.id,
+                report.pdf_path,
+                video_url,
+            )
             return report
         except Exception as exc:
             logger.exception("Report FAILED report_id=%s: %s", report.id, exc)

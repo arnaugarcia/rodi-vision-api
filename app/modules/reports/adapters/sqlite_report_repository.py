@@ -89,21 +89,28 @@ class SqliteReportRepository:
         logger.info("Stored video report_id=%s path=%s bytes=%d", report_id, path, len(data))
         return path
 
-    def delete_heavy_media(self, report_id: str) -> int:
-        """Remove video / frames / temp audio; keep PDF + DB row. Returns bytes freed."""
+    def delete_heavy_media(self, report_id: str, *, keep_video: bool = False) -> int:
+        """
+        Remove frames / temp audio (and video unless keep_video=True).
+        Keeps PDF + DB row. Returns bytes freed.
+        """
         folder = data_dir() / "reports" / report_id
         if not folder.is_dir():
             return 0
         freed = 0
         for child in list(folder.iterdir()):
             name = child.name.lower()
+            is_video = name.startswith("video") or name.endswith(
+                (".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v")
+            )
             heavy = (
-                name.startswith("video")
+                is_video
                 or name in {"frames", "audio.wav", "audio"}
                 or name.endswith(".wav")
-                or name.endswith((".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"))
             )
             if not heavy:
+                continue
+            if keep_video and is_video:
                 continue
             try:
                 if child.is_dir():
@@ -117,9 +124,23 @@ class SqliteReportRepository:
                 logger.warning("Could not delete %s: %s", child, exc)
         if freed:
             logger.info(
-                "Pruned heavy media report_id=%s freed_bytes=%d", report_id, freed
+                "Pruned heavy media report_id=%s keep_video=%s freed_bytes=%d",
+                report_id,
+                keep_video,
+                freed,
             )
         return freed
+
+    def find_video_file(self, report_id: str) -> Path | None:
+        folder = data_dir() / "reports" / report_id
+        if not folder.is_dir():
+            return None
+        for pattern in ("video.*", "*.mp4", "*.mov", "*.webm", "*.mkv", "*.avi", "*.m4v"):
+            matches = sorted(folder.glob(pattern))
+            for path in matches:
+                if path.is_file() and path.name.lower() != "report.pdf":
+                    return path
+        return None
 
     def prune_old_media(self) -> dict[str, int]:
         """

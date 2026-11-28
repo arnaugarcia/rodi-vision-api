@@ -4,7 +4,7 @@ import logging
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 
 from app.modules.reports.adapters.ffmpeg_frames import FfmpegFrameExtractor
 from app.modules.reports.adapters.gemini_extraction import resolve_extraction
@@ -211,4 +211,42 @@ async def get_report_pdf(vehicle_id: str, report_id: str) -> FileResponse:
         report.pdf_path,
         media_type="application/pdf",
         filename=f"rodi-report-{report_id[:8]}.pdf",
+    )
+
+
+@router.get(
+    "/{report_id}/video",
+    summary="Play inspection / 360 video for a vehicle report",
+    responses={404: {"description": "Not found or video no longer available"}},
+)
+async def get_report_video(vehicle_id: str, report_id: str):
+    report = _require_report_for_vehicle(vehicle_id, report_id)
+    extras = report.extras or {}
+    cloud_url = str(extras.get("videoUrl") or "").strip()
+    storage = str(extras.get("videoStorage") or "").strip().lower()
+
+    # Prefer cloud object URL when the video was uploaded to S3/R2.
+    if storage in {"s3", "r2"} and cloud_url.startswith("http"):
+        return RedirectResponse(url=cloud_url, status_code=302)
+
+    path = _repo.find_video_file(report_id)
+    if path is None or not path.is_file():
+        # Last resort: redirect to stored URL if any.
+        if cloud_url.startswith("http") and "/reports/" not in cloud_url:
+            return RedirectResponse(url=cloud_url, status_code=302)
+        raise HTTPException(status_code=404, detail="Video not available")
+
+    media_types = {
+        ".mp4": "video/mp4",
+        ".mov": "video/quicktime",
+        ".webm": "video/webm",
+        ".mkv": "video/x-matroska",
+        ".avi": "video/x-msvideo",
+        ".m4v": "video/x-m4v",
+    }
+    return FileResponse(
+        path,
+        media_type=media_types.get(path.suffix.lower(), "video/mp4"),
+        filename=f"rodi-inspection-{report_id[:8]}{path.suffix.lower()}",
+        content_disposition_type="inline",
     )

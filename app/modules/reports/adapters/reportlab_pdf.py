@@ -280,6 +280,7 @@ def _title_block(
 
     created = _fmt_dt(report.created_at)
     plate = (vehicle or {}).get("plate") or "—"
+    video_url = (report.extras or {}).get("videoUrl")
     meta_bits = [
         f"Matrícula <b>{html.escape(str(plate))}</b>",
         f"ID <font face='Courier'>{html.escape(report.id[:8])}…</font>",
@@ -287,15 +288,25 @@ def _title_block(
         f"Estado: <b>{html.escape(report.status.value)}</b>",
     ]
 
-    return [
+    blocks = [
         Paragraph("Informe de inspección", styles["title"]),
         Paragraph(
             "Revisión guiada por voz · vehículo, neumáticos y hallazgos",
             styles["subtitle"],
         ),
         Paragraph(" · ".join(meta_bits), styles["meta"]),
-        Spacer(1, 1 * mm),
     ]
+    if video_url:
+        safe = html.escape(str(video_url))
+        blocks.append(
+            Paragraph(
+                f'Vídeo 360 / walk-around: <link href="{safe}" color="#1a73e8">'
+                f"<u>reproducir en el navegador</u></link>",
+                styles["meta"],
+            )
+        )
+    blocks.append(Spacer(1, 1 * mm))
+    return blocks
 
 
 def _summary_cards(
