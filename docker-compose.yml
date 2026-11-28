@@ -22,11 +22,14 @@ services:
       WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
       WHISPER_LANGUAGE: ${WHISPER_LANGUAGE:-es}
       REPORT_EMAIL_TO: ${REPORT_EMAIL_TO:-arnau.garcia.gallego@gmail.com}
-      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-resend}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM: ${RESEND_FROM:-Rodi Vision <onboarding@resend.dev>}
+      SMTP_HOST: ${SMTP_HOST:-smtp.resend.com}
       SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER:-}
+      SMTP_USER: ${SMTP_USER:-resend}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_FROM: ${SMTP_FROM:-Rodi Vision <onboarding@resend.dev>}
     volumes:
       - rodi-data:/app/data
     restart: unless-stopped

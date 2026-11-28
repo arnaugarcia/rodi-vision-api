@@ -9,7 +9,8 @@ from fastapi.responses import FileResponse
 from app.modules.reports.adapters.ffmpeg_frames import FfmpegFrameExtractor
 from app.modules.reports.adapters.gemini_extraction import resolve_extraction
 from app.modules.reports.adapters.reportlab_pdf import ReportlabPdfBuilder
-from app.modules.reports.adapters.smtp_email import SmtpEmailSender, default_report_email
+from app.modules.reports.adapters.email_factory import resolve_email_sender
+from app.modules.reports.adapters.smtp_email import default_report_email
 from app.modules.reports.adapters.sqlite_report_repository import SqliteReportRepository
 from app.modules.reports.adapters.whisper_transcription import WhisperTranscription
 from app.modules.reports.api.dto import (
@@ -45,7 +46,7 @@ def _pipeline() -> ProcessVideoReport:
         extraction=resolve_extraction(),
         frames=FfmpegFrameExtractor(),
         pdf=ReportlabPdfBuilder(),
-        email=SmtpEmailSender(),
+        email=resolve_email_sender(),
     )
 
 

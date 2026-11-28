@@ -49,7 +49,9 @@ curl -X POST http://localhost:8000/api/vehicles/<vehicleId>/reports/video \
 # → 202 { reportId } — poll …/reports/{reportId}; PDF emailed when ready
 ```
 
-Requires `ffmpeg` on the host. Set `SMTP_USER` / `SMTP_PASSWORD` (Gmail app password) so the PDF is emailed to `REPORT_EMAIL_TO`.
+Requires `ffmpeg` on the host. PDF email uses **Resend** free SMTP/API (100/day):
+create a key at https://resend.com/api-keys (sign up with the same address as
+`REPORT_EMAIL_TO`), set `RESEND_API_KEY=re_…` in `.env`.
 ## Layout
 
 ```

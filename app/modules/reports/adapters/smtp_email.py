@@ -19,15 +19,28 @@ class SmtpEmailSender:
         body: str,
         pdf_path: Path,
     ) -> None:
-        host = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()
+        host = os.getenv("SMTP_HOST", "smtp.resend.com").strip() or "smtp.resend.com"
         port = int(os.getenv("SMTP_PORT", "587"))
-        user = os.getenv("SMTP_USER", "").strip()
-        password = os.getenv("SMTP_PASSWORD", "").strip()
-        mail_from = os.getenv("SMTP_FROM", user).strip() or user
+        # Resend SMTP: username is literally "resend", password is the API key.
+        user = os.getenv("SMTP_USER", "").strip() or (
+            "resend" if "resend.com" in host else ""
+        )
+        password = (
+            os.getenv("SMTP_PASSWORD", "").strip()
+            or os.getenv("RESEND_API_KEY", "").strip()
+        )
+        mail_from = (
+            os.getenv("SMTP_FROM", "").strip()
+            or (
+                "Rodi Vision <onboarding@resend.dev>"
+                if "resend.com" in host
+                else user
+            )
+        )
 
         if not user or not password:
             raise RuntimeError(
-                "SMTP_USER / SMTP_PASSWORD not configured — cannot send report email"
+                "SMTP credentials missing — set RESEND_API_KEY (free) or SMTP_USER/SMTP_PASSWORD"
             )
         if not pdf_path.is_file():
             raise FileNotFoundError(f"PDF missing: {pdf_path}")
