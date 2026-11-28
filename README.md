@@ -31,7 +31,11 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 | GET | `/api/vehicles/{id}/tyres/{tyreId}` | Tyre record |
 | POST | `/api/vehicles/{id}/reports/video` | Walk-around video → Whisper → PDF emailed |
 | GET | `/api/vehicles/{id}/reports/{reportId}` | Report status / transcript / findings |
+| POST | `/api/vehicles/{id}/reports/video` | Upload video (`generateReport=false` = analyze only) |
+| POST | `/api/vehicles/{id}/reports/{reportId}/generate` | Build PDF + email when `canGenerateReport` |
+| GET | `/api/vehicles/{id}/reports/{reportId}` | Status (`canGenerateReport`, `videoUrl`, …) |
 | GET | `/api/vehicles/{id}/reports/{reportId}/pdf` | Download PDF when ready |
+| GET | `/api/vehicles/{id}/reports/{reportId}/video` | Play inspection / 360 video |
 | GET | `/api/health` | Liveness |
 
 ```bash

@@ -4,7 +4,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.modules.reports.domain.report import InspectionReport
+from app.modules.reports.application.process_video_report import can_generate_report
+from app.modules.reports.domain.report import InspectionReport, ReportStatus
 
 
 class FindingDto(BaseModel):
@@ -24,6 +25,7 @@ class ReportAcceptedResponse(BaseModel):
     status: str
     email_to: str = Field(alias="emailTo")
     message: str
+    generate_report: bool = Field(alias="generateReport")
 
 
 class ReportStatusResponse(BaseModel):
@@ -39,14 +41,24 @@ class ReportStatusResponse(BaseModel):
     email_sent: bool = Field(alias="emailSent")
     pdf_ready: bool = Field(alias="pdfReady")
     video_url: str | None = Field(default=None, alias="videoUrl")
+    video_uploaded: bool = Field(alias="videoUploaded")
+    can_generate_report: bool = Field(
+        alias="canGenerateReport",
+        description="True when POST .../reports/{reportId}/generate can be called",
+    )
     error: str | None = None
     created_at: datetime = Field(alias="createdAt")
     updated_at: datetime = Field(alias="updatedAt")
     extras: dict = Field(default_factory=dict)
 
 
-def report_to_status(report: InspectionReport) -> ReportStatusResponse:
+def report_to_status(
+    report: InspectionReport, *, has_video_file: bool = False
+) -> ReportStatusResponse:
     extras = report.extras or {}
+    video_uploaded = has_video_file or bool(
+        extras.get("videoUrl") or report.video_path
+    )
     return ReportStatusResponse(
         reportId=report.id,
         status=report.status.value,
@@ -65,8 +77,12 @@ def report_to_status(report: InspectionReport) -> ReportStatusResponse:
         transcript=report.transcript,
         emailTo=report.email_to,
         emailSent=report.email_sent,
-        pdfReady=bool(report.pdf_path),
+        pdfReady=bool(report.pdf_path) and report.status == ReportStatus.READY,
         videoUrl=extras.get("videoUrl"),
+        videoUploaded=video_uploaded,
+        canGenerateReport=can_generate_report(
+            report, has_video_file=has_video_file or video_uploaded
+        ),
         error=report.error,
         createdAt=report.created_at,
         updatedAt=report.updated_at,

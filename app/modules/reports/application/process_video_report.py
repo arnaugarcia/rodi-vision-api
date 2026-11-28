@@ -8,7 +8,7 @@ from app.modules.reports.adapters.video_storage import (
     public_base_url,
     publish_inspection_video,
 )
-from app.modules.reports.domain.report import InspectionReport
+from app.modules.reports.domain.report import InspectionReport, ReportStatus
 from app.modules.reports.ports.email import EmailPort
 from app.modules.reports.ports.extraction import ExtractionPort
 from app.modules.reports.ports.frames import FrameExtractorPort
@@ -44,29 +44,29 @@ class ProcessVideoReport:
         self._email = email
 
     def execute(self, report_id: str) -> InspectionReport:
-        report = self._reports.get(report_id)
-        if report is None:
-            raise LookupError(f"Unknown reportId '{report_id}'")
-        if not report.vehicle_id:
-            raise ValueError("Report is missing required vehicleId")
+        """Full pipeline: analyze video then build/email PDF."""
+        self.analyze(report_id)
+        return self.generate(report_id)
 
-        vehicle = self._vehicles.get(report.vehicle_id)
-        if vehicle is None:
-            raise LookupError(f"Unknown vehicleId '{report.vehicle_id}'")
-        tyres = self._tyres.list_by_vehicle(report.vehicle_id)
-        logger.info(
-            "Report context vehicle_id=%s plate=%s tyres=%d",
-            vehicle.id,
-            vehicle.plate,
-            len(tyres),
-        )
-
+    def analyze(self, report_id: str) -> InspectionReport:
+        """
+        Upload already done. Transcribe → extract findings → frames → publish video URL.
+        Stops at status=analyzed (no PDF / email yet).
+        """
+        report, vehicle, _tyres = self._load_context(report_id)
         report.mark_processing()
         self._reports.save(report)
-        logger.info("Processing report_id=%s video=%s", report.id, report.video_path)
+        logger.info("Analyzing report_id=%s video=%s", report.id, report.video_path)
 
         try:
             video = Path(report.video_path)
+            if not video.is_file():
+                found = self._reports.find_video_file(report.id)
+                if found is None:
+                    raise FileNotFoundError(f"Video missing for report {report.id}")
+                video = found
+                report.video_path = str(video)
+
             transcription = self._transcription.transcribe(video)
             report.transcript = transcription.text
             report.segments = transcription.segments
@@ -81,9 +81,15 @@ class ProcessVideoReport:
             extracted = self._extraction.extract(
                 transcript=report.transcript, segments=report.segments
             )
+            # Preserve any prior publish metadata if re-analyzing.
+            prior = {
+                k: v
+                for k, v in (report.extras or {}).items()
+                if k.startswith("video")
+            }
             report.findings = extracted.findings
             report.kilometers = extracted.kilometers
-            report.extras = extracted.extras or {}
+            report.extras = {**(extracted.extras or {}), **prior}
             self._reports.save(report)
             logger.info(
                 "Extraction ready report_id=%s findings=%d km=%s",
@@ -112,7 +118,6 @@ class ProcessVideoReport:
                     )
             self._reports.save(report)
 
-            # Publish 360 / walk-around video for external playback (S3/R2 or public API).
             try:
                 published = publish_inspection_video(
                     local_path=video,
@@ -130,7 +135,31 @@ class ProcessVideoReport:
             except Exception:  # noqa: BLE001
                 logger.exception("Video publish failed report_id=%s", report.id)
 
-            # Refresh tyres right before PDF so late sidewall analyzes are included.
+            report.mark_analyzed()
+            self._reports.save(report)
+            logger.info("Report ANALYZED report_id=%s", report.id)
+            return report
+        except Exception as exc:
+            logger.exception("Analyze FAILED report_id=%s: %s", report.id, exc)
+            report.mark_failed(str(exc))
+            self._reports.save(report)
+            raise
+
+    def generate(self, report_id: str) -> InspectionReport:
+        """Build PDF + email. Analyzes first if the video was only uploaded."""
+        report, vehicle, tyres = self._load_context(report_id)
+
+        if report.status == ReportStatus.PROCESSING:
+            raise RuntimeError("Report is still processing — try again shortly")
+
+        if report.status not in {ReportStatus.ANALYZED, ReportStatus.READY}:
+            report = self.analyze(report_id)
+            report, vehicle, tyres = self._load_context(report_id)
+
+        report.mark_processing()
+        self._reports.save(report)
+
+        try:
             tyres = self._tyres.list_by_vehicle(report.vehicle_id)
             vehicle = self._vehicles.get(report.vehicle_id) or vehicle
 
@@ -181,7 +210,6 @@ class ProcessVideoReport:
 
             report.mark_ready()
             self._reports.save(report)
-            # Drop frames/audio always. Keep local video when playback is API-hosted.
             keep_video = (report.extras or {}).get("videoStorage", "local") == "local"
             try:
                 freed = self._reports.delete_heavy_media(
@@ -205,7 +233,39 @@ class ProcessVideoReport:
             )
             return report
         except Exception as exc:
-            logger.exception("Report FAILED report_id=%s: %s", report.id, exc)
+            logger.exception("Generate FAILED report_id=%s: %s", report.id, exc)
             report.mark_failed(str(exc))
             self._reports.save(report)
             raise
+
+    def _load_context(self, report_id: str):
+        report = self._reports.get(report_id)
+        if report is None:
+            raise LookupError(f"Unknown reportId '{report_id}'")
+        if not report.vehicle_id:
+            raise ValueError("Report is missing required vehicleId")
+
+        vehicle = self._vehicles.get(report.vehicle_id)
+        if vehicle is None:
+            raise LookupError(f"Unknown vehicleId '{report.vehicle_id}'")
+        tyres = self._tyres.list_by_vehicle(report.vehicle_id)
+        logger.info(
+            "Report context vehicle_id=%s plate=%s tyres=%d",
+            vehicle.id,
+            vehicle.plate,
+            len(tyres),
+        )
+        return report, vehicle, tyres
+
+
+def can_generate_report(report: InspectionReport, *, has_video_file: bool) -> bool:
+    """Whether POST .../generate can be accepted now."""
+    if report.status == ReportStatus.PROCESSING:
+        return False
+    if report.status == ReportStatus.ANALYZED:
+        return True
+    if report.status == ReportStatus.READY:
+        return True  # allow regenerate PDF/email
+    if report.status in {ReportStatus.PENDING, ReportStatus.FAILED}:
+        return has_video_file or bool(report.video_path)
+    return False

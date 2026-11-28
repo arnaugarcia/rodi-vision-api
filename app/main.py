@@ -61,8 +61,10 @@ def create_app() -> FastAPI:
             "- `POST /api/vehicles/{id}/tyres/analyze` — form `tyreId` + sidewall photo\n"
             "- `GET /api/vehicles/{id}/tyres/{tyreId}`\n\n"
             "## Reports\n"
-            "- `POST /api/vehicles/{id}/reports/video`\n"
-            "- `GET /api/vehicles/{id}/reports/{reportId}` / `.../pdf`\n"
+            "- `POST /api/vehicles/{id}/reports/video` — upload (+ optional full generate)\n"
+            "- `POST /api/vehicles/{id}/reports/{reportId}/generate` — PDF + email later\n"
+            "- `GET /api/vehicles/{id}/reports/{reportId}` — status / `canGenerateReport`\n"
+            "- `GET .../pdf` · `GET .../video`\n"
         ),
         openapi_tags=[
             {

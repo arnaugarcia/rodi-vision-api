@@ -9,6 +9,7 @@ from uuid import uuid4
 class ReportStatus(StrEnum):
     PENDING = "pending"
     PROCESSING = "processing"
+    ANALYZED = "analyzed"  # video processed; PDF/email not generated yet
     READY = "ready"
     FAILED = "failed"
 
@@ -80,6 +81,11 @@ class InspectionReport:
 
     def mark_processing(self) -> None:
         self.status = ReportStatus.PROCESSING
+        self.error = None
+        self.touch()
+
+    def mark_analyzed(self) -> None:
+        self.status = ReportStatus.ANALYZED
         self.error = None
         self.touch()
 

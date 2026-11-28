@@ -77,12 +77,28 @@ def _pipeline() -> ProcessVideoReport:
     )
 
 
-def _run_pipeline(report_id: str) -> None:
-    logger.info("Background pipeline start report_id=%s", report_id)
+def _run_full_pipeline(report_id: str) -> None:
+    logger.info("Background FULL pipeline start report_id=%s", report_id)
     try:
         _pipeline().execute(report_id)
     except Exception:  # noqa: BLE001
-        logger.exception("Background pipeline crashed report_id=%s", report_id)
+        logger.exception("Background FULL pipeline crashed report_id=%s", report_id)
+
+
+def _run_analyze_only(report_id: str) -> None:
+    logger.info("Background ANALYZE start report_id=%s", report_id)
+    try:
+        _pipeline().analyze(report_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("Background ANALYZE crashed report_id=%s", report_id)
+
+
+def _run_generate_only(report_id: str) -> None:
+    logger.info("Background GENERATE start report_id=%s", report_id)
+    try:
+        _pipeline().generate(report_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("Background GENERATE crashed report_id=%s", report_id)
 
 
 def _require_vehicle(vehicle_id: str):
@@ -104,14 +120,16 @@ def _require_report_for_vehicle(vehicle_id: str, report_id: str) -> InspectionRe
     "/video",
     response_model=ReportAcceptedResponse,
     status_code=202,
-    summary="Process inspection video for a vehicle",
+    summary="Upload inspection / 360 video for a vehicle",
     description=(
-        "Upload an operator walk-around video **for a registered vehicle**. "
-        "Whisper transcribes speech, defects / kilometers are extracted, "
-        "vehicle + tyre data are included in the PDF, and the PDF is emailed. "
-        "Videos larger than `REPORT_VIDEO_MAX_MB` (default 40) are rejected (413). "
-        "Old videos/frames are pruned automatically; PDFs are kept. "
-        "Poll `GET /api/vehicles/{vehicleId}/reports/{reportId}`."
+        "Upload an operator walk-around video for a registered vehicle. "
+        "By default (`generateReport=true`) runs the full pipeline "
+        "(Whisper → findings → PDF → email). "
+        "Set `generateReport=false` to only analyze the video "
+        "(transcript / findings / playable URL); then call "
+        "`POST .../reports/{reportId}/generate` when you want the PDF. "
+        "Poll `GET .../reports/{reportId}` — use `canGenerateReport` "
+        "to know if generate can be requested (no extra endpoint needed for that check)."
     ),
 )
 async def create_video_report(
@@ -123,6 +141,14 @@ async def create_video_report(
         default=None,
         alias="emailTo",
         description="Override recipient (default REPORT_EMAIL_TO)",
+    ),
+    generate_report: bool = Form(
+        default=True,
+        alias="generateReport",
+        description=(
+            "true (default): analyze + PDF + email. "
+            "false: upload + analyze only; PDF later via POST .../generate"
+        ),
     ),
 ) -> ReportAcceptedResponse:
     _require_vehicle(vehicle_id)
@@ -168,22 +194,91 @@ async def create_video_report(
     _repo.save(report)
 
     logger.info(
-        "Accepted video report_id=%s bytes=%d max_bytes=%d vehicle_id=%s email_to=%s",
+        "Accepted video report_id=%s bytes=%d generate_report=%s vehicle_id=%s email_to=%s",
         report.id,
         len(data),
-        max_bytes,
+        generate_report,
         vehicle_id,
         to,
     )
-    background_tasks.add_task(_run_pipeline, report.id)
+    if generate_report:
+        background_tasks.add_task(_run_full_pipeline, report.id)
+        message = (
+            "Full processing started (analyze + PDF + email). Poll "
+            "GET /api/vehicles/{vehicleId}/reports/{reportId}."
+        )
+    else:
+        background_tasks.add_task(_run_analyze_only, report.id)
+        message = (
+            "Video accepted — analysis started (no PDF yet). Poll GET for "
+            "status=analyzed / canGenerateReport=true, then "
+            "POST /api/vehicles/{vehicleId}/reports/{reportId}/generate."
+        )
 
     return ReportAcceptedResponse(
         reportId=report.id,
         status=report.status.value,
         emailTo=to,
+        generateReport=generate_report,
+        message=message,
+    )
+
+
+@router.post(
+    "/{report_id}/generate",
+    response_model=ReportAcceptedResponse,
+    status_code=202,
+    summary="Generate PDF + email for an uploaded/analyzed video",
+    description=(
+        "Builds the Rodi PDF and emails it. Call after "
+        "`POST .../video` with `generateReport=false`, when GET shows "
+        "`canGenerateReport=true` (typically status=`analyzed`)."
+    ),
+)
+async def generate_report(
+    vehicle_id: str,
+    report_id: str,
+    background_tasks: BackgroundTasks,
+    email_to: str | None = Form(
+        default=None,
+        alias="emailTo",
+        description="Optional recipient override before generating",
+    ),
+) -> ReportAcceptedResponse:
+    from app.modules.reports.application.process_video_report import can_generate_report
+    from app.modules.reports.domain.report import ReportStatus
+
+    report = _require_report_for_vehicle(vehicle_id, report_id)
+    has_video = _repo.find_video_file(report_id) is not None
+    if not can_generate_report(report, has_video_file=has_video):
+        if report.status == ReportStatus.PROCESSING:
+            raise HTTPException(
+                status_code=409,
+                detail="Report is still processing — poll GET until canGenerateReport=true",
+            )
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Cannot generate report yet. Upload a video first "
+                "(POST .../reports/video) and wait until canGenerateReport=true."
+            ),
+        )
+
+    if email_to and email_to.strip():
+        report.email_to = email_to.strip()
+        _repo.save(report)
+
+    to = (report.email_to or "").strip() or default_report_email()
+    background_tasks.add_task(_run_generate_only, report.id)
+    logger.info("Generate accepted report_id=%s email_to=%s", report.id, to)
+    return ReportAcceptedResponse(
+        reportId=report.id,
+        status=report.status.value,
+        emailTo=to,
+        generateReport=True,
         message=(
-            "Processing started. Poll "
-            "GET /api/vehicles/{vehicleId}/reports/{reportId}; PDF emailed when ready."
+            "PDF generation started. Poll "
+            "GET /api/vehicles/{vehicleId}/reports/{reportId} until status=ready."
         ),
     )
 
@@ -195,7 +290,8 @@ async def create_video_report(
 )
 async def get_report(vehicle_id: str, report_id: str) -> ReportStatusResponse:
     report = _require_report_for_vehicle(vehicle_id, report_id)
-    return report_to_status(report)
+    has_video = _repo.find_video_file(report_id) is not None
+    return report_to_status(report, has_video_file=has_video)
 
 
 @router.get(
