@@ -17,6 +17,7 @@ from app.modules.vehicles.api.dto import (
     vehicle_to_dto,
     vehicle_to_record,
 )
+from app.modules.vehicles.application.delete_vehicle import DeleteVehicle
 from app.modules.vehicles.application.get_vehicle import GetVehicle
 from app.modules.vehicles.application.list_vehicles import ListVehicles
 from app.modules.vehicles.application.register_vehicle import RegisterVehicle
@@ -100,3 +101,20 @@ async def get_vehicle(vehicle_id: str) -> VehicleRecordResponse:
     if vehicle is None:
         raise HTTPException(status_code=404, detail="Vehicle not found")
     return vehicle_to_record(vehicle)
+
+
+@router.delete(
+    "/{vehicle_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete registered vehicle",
+    description=(
+        "Removes the vehicle from SQLite together with its tyre stubs and reports. "
+        "Also deletes local plate image / report media when present. "
+        "Cloud R2 objects are left in place."
+    ),
+    responses={404: {"description": "Vehicle not found"}},
+)
+async def delete_vehicle(vehicle_id: str) -> None:
+    deleted = DeleteVehicle(_vehicle_repo).execute(vehicle_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Vehicle not found")

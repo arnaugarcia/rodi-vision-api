@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import json
+import logging
+import shutil
 from threading import Lock
 
 from app.modules.tyres.adapters.sqlite_tyre_repository import SqliteTyreRepository
 from app.modules.tyres.domain.tyre import DEFAULT_POSITIONS
 from app.modules.vehicles.domain.vehicle import Vehicle, VehicleTireSlot
 from app.shared.db import connect, ensure_schema
-from app.shared.paths import images_dir
+from app.shared.paths import data_dir, images_dir
+
+logger = logging.getLogger("rodi.vehicles.repo")
 
 
 class SqliteVehicleRepository:
@@ -67,6 +71,58 @@ class SqliteVehicleRepository:
                     "SELECT * FROM vehicles ORDER BY created_at DESC"
                 ).fetchall()
         return [self._hydrate(row) for row in rows]
+
+    def delete(self, vehicle_id: str) -> bool:
+        image_path: str | None = None
+        report_ids: list[str] = []
+        with self._lock:
+            with connect() as conn:
+                row = conn.execute(
+                    "SELECT image_path FROM vehicles WHERE id = ?",
+                    (vehicle_id,),
+                ).fetchone()
+                if row is None:
+                    return False
+                image_path = row["image_path"]
+                report_ids = [
+                    r["id"]
+                    for r in conn.execute(
+                        "SELECT id FROM reports WHERE vehicle_id = ?",
+                        (vehicle_id,),
+                    ).fetchall()
+                ]
+                conn.execute("DELETE FROM tyres WHERE vehicle_id = ?", (vehicle_id,))
+                conn.execute("DELETE FROM reports WHERE vehicle_id = ?", (vehicle_id,))
+                conn.execute("DELETE FROM vehicles WHERE id = ?", (vehicle_id,))
+                conn.commit()
+
+        self._cleanup_files(vehicle_id, image_path=image_path, report_ids=report_ids)
+        return True
+
+    def _cleanup_files(
+        self,
+        vehicle_id: str,
+        *,
+        image_path: str | None,
+        report_ids: list[str],
+    ) -> None:
+        try:
+            if image_path:
+                candidate = data_dir() / image_path
+                if candidate.is_file():
+                    candidate.unlink()
+            # Fallback naming used by store_image
+            for path in images_dir().glob(f"{vehicle_id}.*"):
+                if path.is_file():
+                    path.unlink()
+            for report_id in report_ids:
+                folder = data_dir() / "reports" / report_id
+                if folder.is_dir():
+                    shutil.rmtree(folder, ignore_errors=True)
+        except Exception:  # noqa: BLE001
+            logger.exception(
+                "Best-effort media cleanup failed vehicle_id=%s", vehicle_id
+            )
 
     def _hydrate(self, row) -> Vehicle:
         attrs = json.loads(row["raw_json"])

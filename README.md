@@ -28,6 +28,7 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 | POST | `/api/vehicles` | Plate photo + optional `plate` → full vehicle + **4 tyre stubs** |
 | GET | `/api/vehicles` | List registered vehicles (newest first) |
 | GET | `/api/vehicles/{id}` | Registered vehicle |
+| DELETE | `/api/vehicles/{id}` | Delete vehicle + tyres + reports |
 | GET | `/api/vehicles/{id}/tyres` | All tyres for the vehicle |
 | POST | `/api/vehicles/{id}/tyres/analyze` | Form `tyreId` + sidewall `file` |
 | GET | `/api/vehicles/{id}/tyres/{tyreId}` | Tyre record |

@@ -48,7 +48,7 @@ async def _lifespan(_app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Rodi Vision API",
-        version="0.7.3",
+        version="0.7.4",
         lifespan=_lifespan,
         description=(
             "HackEPS 2026 — Rodi Motor Services vision API.\n\n"
@@ -56,7 +56,8 @@ def create_app() -> FastAPI:
             "## Vehicles\n"
             "- `POST /api/vehicles` — plate photo → lookup → SQLite + 4 tyre stubs\n"
             "- `GET /api/vehicles` — list all registered vehicles\n"
-            "- `GET /api/vehicles/{id}`\n\n"
+            "- `GET /api/vehicles/{id}`\n"
+            "- `DELETE /api/vehicles/{id}` — remove vehicle + tyres + reports\n\n"
             "## Tyres\n"
             "- `GET /api/vehicles/{id}/tyres`\n"
             "- `POST /api/vehicles/{id}/tyres/analyze` — form `tyreId` + sidewall photo\n"

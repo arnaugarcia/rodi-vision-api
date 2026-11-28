@@ -12,5 +12,8 @@ class VehicleRepository(Protocol):
 
     def list_all(self) -> list[Vehicle]: ...
 
+    def delete(self, vehicle_id: str) -> bool:
+        """Remove vehicle and related rows. Returns False if not found."""
+
     def store_image(self, vehicle_id: str, image_bytes: bytes, suffix: str) -> str:
         """Persist image bytes; return relative path."""
