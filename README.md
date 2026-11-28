@@ -3,7 +3,8 @@
 HackEPS 2026 backend for Rodi Motor Services — modular vehicle inspection API.
 
 **Full documentation:** [arnaugarcia/rodi-vision-docs](https://github.com/arnaugarcia/rodi-vision-docs)  
-**Operator UI:** not shipped yet — placeholder at [ui/README.md](https://github.com/arnaugarcia/rodi-vision-docs/blob/main/ui/README.md)
+**Operator UI:** [arnaugarcia/rodi-vision-ui](https://github.com/arnaugarcia/rodi-vision-ui) — [docs](https://github.com/arnaugarcia/rodi-vision-docs/blob/main/ui/README.md)  
+**Live cloud:** [deploy.md](https://github.com/arnaugarcia/rodi-vision-docs/blob/main/deploy.md) · API https://web-seminar-controller-polyester.trycloudflare.com
 
 ## Quick start
 
