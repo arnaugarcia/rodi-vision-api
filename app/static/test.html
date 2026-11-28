@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Rodi Vision — Tyre scan test</title>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --panel: #141b24;
+      --border: #2a3644;
+      --text: #e8eef4;
+      --muted: #8b9aab;
+      --accent: #3d9cf0;
+      --ok: #3ecf8e;
+      --warn: #f0b429;
+      --err: #f07178;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      height: 100%;
+      min-height: 100dvh;
+    }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; grid-template-rows: 52dvh 1fr; }
+    }
+    .camera-pane, .data-pane {
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .camera-pane {
+      background: #05070a;
+      border-right: 1px solid var(--border);
+      position: relative;
+    }
+    @media (max-width: 860px) {
+      .camera-pane { border-right: 0; border-bottom: 1px solid var(--border); }
+    }
+    .video-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      background: #000;
+      overflow: hidden;
+    }
+    video, canvas#snapshot {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      background: #000;
+    }
+    canvas#snapshot { display: none; }
+    .camera-bar {
+      display: flex;
+      gap: 0.6rem;
+      align-items: center;
+      justify-content: center;
+      padding: 0.85rem 1rem;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+    }
+    button {
+      border: 0;
+      border-radius: 999px;
+      padding: 0.7rem 1.15rem;
+      font-weight: 650;
+      cursor: pointer;
+      font-size: 0.95rem;
+    }
+    button.primary { background: var(--accent); color: #041018; }
+    button.ghost {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .shutter {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      padding: 0;
+      border: 3px solid #fff;
+      background: radial-gradient(circle at center, #fff 0 58%, transparent 60%);
+    }
+    .shutter:disabled { opacity: 0.35; }
+    .hint {
+      position: absolute;
+      left: 0.75rem;
+      right: 0.75rem;
+      bottom: 0.75rem;
+      padding: 0.55rem 0.7rem;
+      border-radius: 8px;
+      background: rgba(0,0,0,0.55);
+      color: var(--muted);
+      font-size: 0.82rem;
+      pointer-events: none;
+    }
+    .data-pane {
+      padding: 1rem 1.1rem 1.25rem;
+      overflow: auto;
+      background: var(--bg);
+    }
+    h1 {
+      margin: 0 0 0.2rem;
+      font-size: 1.15rem;
+      font-weight: 650;
+    }
+    .sub { color: var(--muted); font-size: 0.85rem; margin: 0 0 1rem; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.65rem 0.75rem;
+    }
+    .k {
+      font-size: 0.7rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .v {
+      margin-top: 0.2rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.84rem;
+      word-break: break-all;
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.45rem; }
+    .chip {
+      background: #2a2110;
+      color: var(--warn);
+      border: 1px solid #5a4718;
+      border-radius: 999px;
+      padding: 0.18rem 0.55rem;
+      font-size: 0.78rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .chip.empty {
+      background: #12251c;
+      color: var(--ok);
+      border-color: #1f4a35;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; margin-top: 0.35rem; }
+    th, td {
+      text-align: left;
+      padding: 0.42rem 0.2rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 500; width: 38%; }
+    td { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .err { color: var(--err); font-size: 0.88rem; margin: 0.5rem 0 0; }
+    .busy {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0,0,0,0.45);
+      font-weight: 650;
+      letter-spacing: 0.02em;
+    }
+    .busy.on { display: flex; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <section class="camera-pane">
+      <div class="video-wrap">
+        <video id="video" playsinline autoplay muted></video>
+        <canvas id="snapshot"></canvas>
+        <div id="busy" class="busy">Analyzing…</div>
+        <div id="hint" class="hint">Allow camera access, point at the tyre sidewall, then tap capture.</div>
+      </div>
+      <div class="camera-bar">
+        <button id="flip" class="ghost" type="button" title="Switch camera">Flip</button>
+        <button id="shutter" class="shutter" type="button" disabled aria-label="Capture"></button>
+        <button id="reset" class="ghost" type="button">New scan</button>
+      </div>
+    </section>
+
+    <aside class="data-pane">
+      <h1>Tyre scan</h1>
+      <p class="sub">Live camera on the left. Results update here after each capture. Incomplete scans reuse the scan id automatically.</p>
+
+      <div class="card" style="margin-bottom: 0.85rem;">
+        <div class="k">X-Tyre-Scan-Id</div>
+        <div id="scanId" class="v">—</div>
+      </div>
+
+      <div class="card" style="margin-bottom: 0.85rem;">
+        <div class="k">Missing</div>
+        <div id="missing" class="chips"></div>
+      </div>
+
+      <div class="card">
+        <div class="k">Data</div>
+        <table>
+          <tbody id="fields"></tbody>
+        </table>
+      </div>
+
+      <p id="error" class="err" hidden></p>
+    </aside>
+  </div>
+
+  <script>
+    const FIELD_ROWS = [
+      ["brand", "brand"],
+      ["model", "model"],
+      ["width", "width"],
+      ["aspectRatio", "aspectRatio"],
+      ["construction", "construction"],
+      ["rimDiameter", "rimDiameter"],
+      ["loadIndex", "loadIndex"],
+      ["speedIndex", "speedIndex"],
+      ["dot", "dot"],
+    ];
+
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("snapshot");
+    const shutter = document.getElementById("shutter");
+    const flipBtn = document.getElementById("flip");
+    const resetBtn = document.getElementById("reset");
+    const busy = document.getElementById("busy");
+    const hint = document.getElementById("hint");
+    const errorEl = document.getElementById("error");
+    const scanIdEl = document.getElementById("scanId");
+    const missingEl = document.getElementById("missing");
+    const fieldsEl = document.getElementById("fields");
+
+    let scanId = null;
+    let stream = null;
+    let useEnvironment = true;
+    let analyzing = false;
+
+    function showError(msg) {
+      errorEl.hidden = !msg;
+      errorEl.textContent = msg || "";
+    }
+
+    function renderFields(data) {
+      fieldsEl.innerHTML = "";
+      for (const [label, key] of FIELD_ROWS) {
+        const tr = document.createElement("tr");
+        const th = document.createElement("th");
+        th.textContent = label;
+        const td = document.createElement("td");
+        const value = data?.[key];
+        td.textContent =
+          value == null
+            ? "null"
+            : typeof value === "object"
+              ? JSON.stringify(value)
+              : String(value);
+        tr.append(th, td);
+        fieldsEl.appendChild(tr);
+      }
+    }
+
+    function renderMissing(missing) {
+      missingEl.innerHTML = "";
+      if (!missing || missing.length === 0) {
+        const chip = document.createElement("span");
+        chip.className = "chip empty";
+        chip.textContent = "complete";
+        missingEl.appendChild(chip);
+        return;
+      }
+      for (const item of missing) {
+        const chip = document.createElement("span");
+        chip.className = "chip";
+        chip.textContent = item;
+        missingEl.appendChild(chip);
+      }
+    }
+
+    function renderResult(headerScanId, body) {
+      scanId = headerScanId || scanId;
+      scanIdEl.textContent = scanId || "—";
+      renderMissing(body?.missing);
+      renderFields(body?.data);
+      if (body?.missing?.length) {
+        hint.textContent = "Still missing fields — capture another angle of the same tyre.";
+      } else if (body?.data) {
+        hint.textContent = "Scan complete. Tap New scan to start another tyre.";
+      }
+    }
+
+    async function startCamera() {
+      if (stream) {
+        for (const track of stream.getTracks()) track.stop();
+        stream = null;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: { ideal: useEnvironment ? "environment" : "user" },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+        });
+        video.srcObject = stream;
+        await video.play();
+        shutter.disabled = false;
+        hint.textContent = "Point at the tyre sidewall, then tap capture.";
+        showError("");
+      } catch (err) {
+        shutter.disabled = true;
+        showError(
+          "Camera unavailable: " +
+            (err?.message || String(err)) +
+            ". Use HTTPS or localhost and allow camera permission."
+        );
+        hint.textContent = "Camera permission required.";
+      }
+    }
+
+    function captureBlob() {
+      const width = video.videoWidth || 1280;
+      const height = video.videoHeight || 720;
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0, width, height);
+      return new Promise((resolve, reject) => {
+        canvas.toBlob(
+          (blob) => (blob ? resolve(blob) : reject(new Error("Could not capture frame"))),
+          "image/jpeg",
+          0.92
+        );
+      });
+    }
+
+    async function analyze() {
+      if (analyzing || !stream) return;
+      analyzing = true;
+      shutter.disabled = true;
+      busy.classList.add("on");
+      showError("");
+
+      try {
+        const blob = await captureBlob();
+        const form = new FormData();
+        form.append("file", blob, "capture.jpg");
+        const headers = {};
+        if (scanId) headers["X-Tyre-Scan-Id"] = scanId;
+
+        const res = await fetch("/api/tyres/analyze", {
+          method: "POST",
+          headers,
+          body: form,
+        });
+        const headerId = res.headers.get("X-Tyre-Scan-Id");
+        let body = null;
+        try {
+          body = await res.json();
+        } catch {
+          body = { detail: "Non-JSON response" };
+        }
+
+        if (!res.ok && res.status !== 202) {
+          showError(body?.detail || `Request failed (${res.status})`);
+        } else {
+          renderResult(headerId, body);
+        }
+      } catch (err) {
+        showError(err?.message || String(err));
+      } finally {
+        analyzing = false;
+        busy.classList.remove("on");
+        shutter.disabled = !stream;
+      }
+    }
+
+    shutter.addEventListener("click", analyze);
+    flipBtn.addEventListener("click", async () => {
+      useEnvironment = !useEnvironment;
+      await startCamera();
+    });
+    resetBtn.addEventListener("click", () => {
+      scanId = null;
+      scanIdEl.textContent = "—";
+      showError("");
+      renderMissing(null);
+      renderFields(null);
+      hint.textContent = "New scan started — capture the next tyre.";
+    });
+
+    renderFields(null);
+    renderMissing(null);
+    startCamera();
+  </script>
+</body>
+</html>
