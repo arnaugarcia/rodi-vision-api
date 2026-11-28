@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import os
+import urllib.error
+import urllib.request
 from pathlib import Path
-
-import httpx
 
 logger = logging.getLogger("rodi.reports.email")
 
@@ -56,23 +57,25 @@ class ResendEmailSender:
             mail_from,
             pdf_path.name,
         )
-        with httpx.Client(timeout=60.0) as client:
-            response = client.post(
-                RESEND_API,
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-            )
-        if response.status_code >= 400:
-            logger.error(
-                "Resend failed status=%s body=%s",
-                response.status_code,
-                response.text[:500],
-            )
+        request = urllib.request.Request(
+            RESEND_API,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                raw = response.read().decode("utf-8", errors="replace")
+                status = response.status
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")
+            logger.error("Resend failed status=%s body=%s", exc.code, err_body[:500])
             raise RuntimeError(
-                f"Resend email failed ({response.status_code}): {response.text[:300]}"
-            )
-        data = response.json() if response.content else {}
-        logger.info("Resend email sent to=%s id=%s", to, data.get("id"))
+                f"Resend email failed ({exc.code}): {err_body[:300]}"
+            ) from exc
+
+        data = json.loads(raw) if raw else {}
+        logger.info("Resend email sent to=%s id=%s status=%s", to, data.get("id"), status)
