@@ -26,9 +26,9 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 |--------|------|--------|
 | POST | `/api/vehicles` | Plate photo + optional `plate` → full vehicle + **4 tyre stubs** |
 | GET | `/api/vehicles/{id}` | Registered vehicle |
-| POST | `/api/tyres/analyze` | Form `tyreId` + sidewall `file` (merge by repeating `tyreId`) |
-| GET | `/api/tyres/{tyreId}` | Tyre record |
 | GET | `/api/vehicles/{id}/tyres` | All tyres for the vehicle |
+| POST | `/api/vehicles/{id}/tyres/analyze` | Form `tyreId` + sidewall `file` |
+| GET | `/api/vehicles/{id}/tyres/{tyreId}` | Tyre record |
 | POST | `/api/vehicles/{id}/reports/video` | Walk-around video → Whisper → PDF emailed |
 | GET | `/api/vehicles/{id}/reports/{reportId}` | Report status / transcript / findings |
 | GET | `/api/vehicles/{id}/reports/{reportId}/pdf` | Download PDF when ready |
@@ -38,10 +38,11 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 curl -X POST http://localhost:8000/api/vehicles \
   -F "file=@plate.jpg" -F "plate=1234ABC"
 
-curl -X POST http://localhost:8000/api/tyres/analyze \
+curl -X POST http://localhost:8000/api/vehicles/<vehicleId>/tyres/analyze \
   -F "file=@sidewall.jpg" -F "tyreId=<id-from-vehicle.tires>"
 
 curl http://localhost:8000/api/vehicles/<vehicleId>/tyres
+curl http://localhost:8000/api/vehicles/<vehicleId>/tyres/<tyreId>
 
 curl -X POST http://localhost:8000/api/vehicles/<vehicleId>/reports/video \
   -F "file=@walkaround.mp4"

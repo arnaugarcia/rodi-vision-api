@@ -37,17 +37,17 @@ configure_logging()
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Rodi Vision API",
-        version="0.5.0",
+        version="0.6.0",
         description=(
             "HackEPS 2026 — Rodi Motor Services vision API.\n\n"
             "Docs: https://github.com/arnaugarcia/rodi-vision-docs\n\n"
             "## Vehicles\n"
             "- `POST /api/vehicles` — plate photo → lookup → SQLite + 4 tyre stubs\n"
-            "- `GET /api/vehicles/{id}`\n"
-            "- `GET /api/vehicles/{id}/tyres` — all tyres for the vehicle\n\n"
-            "## Tyres\n"
-            "- `POST /api/tyres/analyze` — form `tyreId` + sidewall photo\n"
-            "- `GET /api/tyres/{tyreId}`\n\n"
+            "- `GET /api/vehicles/{id}`\n\n"
+            "## Tyres (always under a vehicle)\n"
+            "- `GET /api/vehicles/{id}/tyres`\n"
+            "- `POST /api/vehicles/{id}/tyres/analyze` — form `tyreId` + sidewall photo\n"
+            "- `GET /api/vehicles/{id}/tyres/{tyreId}`\n\n"
             "## Reports (always under a vehicle)\n"
             "- `POST /api/vehicles/{id}/reports/video`\n"
             "- `GET /api/vehicles/{id}/reports/{reportId}` / `.../pdf`\n"
@@ -57,7 +57,10 @@ def create_app() -> FastAPI:
                 "name": "vehicles",
                 "description": "Vehicle registration (hexagonal module).",
             },
-            {"name": "tyres", "description": "Tyre sidewall recognition (hexagonal module)."},
+            {
+                "name": "tyres",
+                "description": "Tyre sidewall recognition — always under a vehicle.",
+            },
             {
                 "name": "reports",
                 "description": "Vehicle walk-around video → Whisper → PDF + email.",

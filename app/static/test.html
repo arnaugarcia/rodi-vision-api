@@ -201,13 +201,16 @@
         <a href="/vehicles" style="color:var(--accent);text-decoration:none;">Vehicle register →</a>
       </p>
       <h1>Tyre scan</h1>
-      <p class="sub">Paste a <code>tyreId</code> from <a href="/vehicles" style="color:var(--accent)">vehicle register</a>, then capture</p>
+      <p class="sub">Paste <code>vehicleId</code> + <code>tyreId</code> from <a href="/vehicles" style="color:var(--accent)">vehicle register</a>, then capture</p>
 
       <div class="card" style="margin-bottom: 0.85rem;">
-        <label class="k" for="tyreIdInput">tyreId</label>
+        <label class="k" for="vehicleIdInput">vehicleId</label>
+        <input id="vehicleIdInput" type="text" placeholder="from POST /api/vehicles → id"
+          style="width:100%;margin-top:0.35rem;background:#0b1118;border:1px solid var(--border);border-radius:8px;color:var(--text);padding:0.55rem 0.65rem;font-family:ui-monospace,Menlo,monospace;font-size:0.82rem;" />
+        <label class="k" for="tyreIdInput" style="display:block;margin-top:0.65rem;">tyreId</label>
         <input id="tyreIdInput" type="text" placeholder="from vehicle.tires[].tyreId"
           style="width:100%;margin-top:0.35rem;background:#0b1118;border:1px solid var(--border);border-radius:8px;color:var(--text);padding:0.55rem 0.65rem;font-family:ui-monospace,Menlo,monospace;font-size:0.82rem;" />
-        <div style="margin-top:0.45rem;font-size:0.75rem;color:var(--muted);">Position: <span id="tyrePos">—</span> · Vehicle: <span id="vehicleId">—</span></div>
+        <div style="margin-top:0.45rem;font-size:0.75rem;color:var(--muted);">Position: <span id="tyrePos">—</span></div>
       </div>
 
       <div class="card" style="margin-bottom: 0.85rem;">
@@ -248,9 +251,9 @@
     const busy = document.getElementById("busy");
     const hint = document.getElementById("hint");
     const errorEl = document.getElementById("error");
+    const vehicleIdInput = document.getElementById("vehicleIdInput");
     const tyreIdInput = document.getElementById("tyreIdInput");
     const tyrePosEl = document.getElementById("tyrePos");
-    const vehicleIdEl = document.getElementById("vehicleId");
     const missingEl = document.getElementById("missing");
     const fieldsEl = document.getElementById("fields");
 
@@ -330,8 +333,8 @@
 
     function renderResult(body) {
       if (body?.tyreId) tyreIdInput.value = body.tyreId;
+      if (body?.vehicleId) vehicleIdInput.value = body.vehicleId;
       tyrePosEl.textContent = body?.position || "—";
-      vehicleIdEl.textContent = body?.vehicleId || "—";
       renderMissing(body?.missing);
       renderFields(body?.data);
       if (body?.missing?.length) {
@@ -413,9 +416,10 @@
       showError("");
 
       try {
+        const vehicleId = vehicleIdInput.value.trim();
         const tyreId = tyreIdInput.value.trim();
-        if (!tyreId) {
-          showError("Paste a tyreId from vehicle registration first.");
+        if (!vehicleId || !tyreId) {
+          showError("Paste vehicleId and tyreId from vehicle registration first.");
           return;
         }
         const blob = await captureBlob();
@@ -423,7 +427,7 @@
         form.append("file", blob, "capture.jpg");
         form.append("tyreId", tyreId);
 
-        const res = await fetch("/api/tyres/analyze", {
+        const res = await fetch(`/api/vehicles/${encodeURIComponent(vehicleId)}/tyres/analyze`, {
           method: "POST",
           body: form,
         });
@@ -457,13 +461,13 @@
       await startCamera();
     });
     resetBtn.addEventListener("click", () => {
+      vehicleIdInput.value = "";
       tyreIdInput.value = "";
       tyrePosEl.textContent = "—";
-      vehicleIdEl.textContent = "—";
       showError("");
       renderMissing(null);
       renderFields(null);
-      hint.textContent = "Paste a tyreId, then capture the sidewall.";
+      hint.textContent = "Paste vehicleId + tyreId, then capture the sidewall.";
     });
     window.addEventListener("pagehide", () => {
       if (videoTrack && flashOn) {
