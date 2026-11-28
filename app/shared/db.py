@@ -52,6 +52,24 @@ def ensure_schema() -> None:
                     raw_json TEXT NOT NULL,
                     cached_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS reports (
+                    id TEXT PRIMARY KEY,
+                    status TEXT NOT NULL,
+                    vehicle_id TEXT,
+                    video_path TEXT NOT NULL,
+                    transcript TEXT,
+                    segments_json TEXT NOT NULL,
+                    findings_json TEXT NOT NULL,
+                    kilometers INTEGER,
+                    extras_json TEXT NOT NULL,
+                    pdf_path TEXT,
+                    email_to TEXT,
+                    email_sent INTEGER NOT NULL DEFAULT 0,
+                    error TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
             conn.commit()

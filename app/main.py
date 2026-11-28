@@ -5,9 +5,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.modules.reports.api.router import router as reports_router
 from app.modules.tyres.api.router import router as tyres_router
 from app.modules.vehicles.api.router import router as vehicles_router
 from app.shared.health import router as health_router
+from app.shared.logging_config import configure_logging
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -29,12 +31,13 @@ def _load_dotenv() -> None:
 
 
 _load_dotenv()
+configure_logging()
 
 
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Rodi Vision API",
-        version="0.3.0",
+        version="0.4.0",
         description=(
             "HackEPS 2026 — Rodi Motor Services vision API.\n\n"
             "Docs: https://github.com/arnaugarcia/rodi-vision-docs\n\n"
@@ -43,7 +46,10 @@ def create_app() -> FastAPI:
             "- `GET /api/vehicles/{id}`\n\n"
             "## Tyres\n"
             "- `POST /api/tyres/analyze` — form `tyreId` + sidewall photo\n"
-            "- `GET /api/tyres/{tyreId}`\n"
+            "- `GET /api/tyres/{tyreId}`\n\n"
+            "## Reports\n"
+            "- `POST /api/reports/video` — Whisper + findings + PDF emailed\n"
+            "- `GET /api/reports/{reportId}` / `.../pdf`\n"
         ),
         openapi_tags=[
             {
@@ -51,6 +57,10 @@ def create_app() -> FastAPI:
                 "description": "Vehicle registration (hexagonal module).",
             },
             {"name": "tyres", "description": "Tyre sidewall recognition (hexagonal module)."},
+            {
+                "name": "reports",
+                "description": "Walk-around video → Whisper → PDF report + email.",
+            },
             {"name": "health", "description": "Liveness checks."},
         ],
     )
@@ -66,6 +76,7 @@ def create_app() -> FastAPI:
     app.include_router(health_router)
     app.include_router(vehicles_router)
     app.include_router(tyres_router)
+    app.include_router(reports_router)
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 

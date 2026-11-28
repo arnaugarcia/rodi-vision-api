@@ -1,4 +1,4 @@
-FROM python:3.12-alpine
+FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -6,19 +6,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Runtime: Tesseract OCR. Build deps removed after pip install.
-RUN apk add --no-cache \
+# Tesseract (plate OCR fallback) + ffmpeg (video frames / Whisper decode)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ffmpeg \
         tesseract-ocr \
-        tesseract-ocr-data-eng \
-        libstdc++
+        tesseract-ocr-eng \
+        libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN apk add --no-cache --virtual .build-deps \
-        gcc \
-        musl-dev \
-        linux-headers \
-    && pip install --no-cache-dir -r requirements.txt \
-    && apk del .build-deps
+RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 

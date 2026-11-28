@@ -27,6 +27,9 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 | GET | `/api/vehicles/{id}` | Registered vehicle |
 | POST | `/api/tyres/analyze` | Form `tyreId` + sidewall `file` (merge by repeating `tyreId`) |
 | GET | `/api/tyres/{tyreId}` | Tyre record |
+| POST | `/api/reports/video` | Walk-around video → Whisper → PDF emailed |
+| GET | `/api/reports/{id}` | Report status / transcript / findings |
+| GET | `/api/reports/{id}/pdf` | Download PDF when ready |
 | GET | `/api/health` | Liveness |
 
 ```bash
@@ -35,8 +38,13 @@ curl -X POST http://localhost:8000/api/vehicles \
 
 curl -X POST http://localhost:8000/api/tyres/analyze \
   -F "file=@sidewall.jpg" -F "tyreId=<id-from-vehicle.tires>"
+
+curl -X POST http://localhost:8000/api/reports/video \
+  -F "file=@walkaround.mp4"
+# → 202 { reportId } — poll GET /api/reports/{reportId}; PDF emailed when ready
 ```
 
+Requires `ffmpeg` on the host. Set `SMTP_USER` / `SMTP_PASSWORD` (Gmail app password) so the PDF is emailed to `REPORT_EMAIL_TO`.
 ## Layout
 
 ```
@@ -47,8 +55,8 @@ app/shared/             # imaging, health, sqlite, paths
 
 ## Env
 
-See `.env.example` — `GEMINI_API_KEY`, `VEHICLE_LOOKUP_PROVIDER=mock|http`,
-`VEHICLE_LOOKUP_API_KEY`, `RODI_DATA_DIR` (default `./data`).
+See `.env.example` — `GEMINI_API_KEY`, `VEHICLE_LOOKUP_*`, Whisper (`WHISPER_MODEL`),
+`REPORT_EMAIL_TO`, `SMTP_*`, `RODI_DATA_DIR` (default `./data`), `LOG_LEVEL`.
 
 ## Confidentiality
 

@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.modules.reports.domain.report import InspectionReport
+
+
+class FindingDto(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    kind: str
+    text: str
+    timestamp_sec: float = Field(alias="timestampSec")
+    severity: str | None = None
+    frame_path: str | None = Field(default=None, alias="framePath")
+
+
+class ReportAcceptedResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    report_id: str = Field(alias="reportId")
+    status: str
+    email_to: str = Field(alias="emailTo")
+    message: str
+
+
+class ReportStatusResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    report_id: str = Field(alias="reportId")
+    status: str
+    vehicle_id: str | None = Field(default=None, alias="vehicleId")
+    kilometers: int | None = None
+    findings: list[FindingDto]
+    transcript: str
+    email_to: str | None = Field(default=None, alias="emailTo")
+    email_sent: bool = Field(alias="emailSent")
+    pdf_ready: bool = Field(alias="pdfReady")
+    error: str | None = None
+    created_at: datetime = Field(alias="createdAt")
+    updated_at: datetime = Field(alias="updatedAt")
+    extras: dict = Field(default_factory=dict)
+
+
+def report_to_status(report: InspectionReport) -> ReportStatusResponse:
+    return ReportStatusResponse(
+        reportId=report.id,
+        status=report.status.value,
+        vehicleId=report.vehicle_id,
+        kilometers=report.kilometers,
+        findings=[
+            FindingDto(
+                kind=f.kind,
+                text=f.text,
+                timestampSec=f.timestamp_sec,
+                severity=f.severity,
+                framePath=f.frame_path,
+            )
+            for f in report.findings
+        ],
+        transcript=report.transcript,
+        emailTo=report.email_to,
+        emailSent=report.email_sent,
+        pdfReady=bool(report.pdf_path),
+        error=report.error,
+        createdAt=report.created_at,
+        updatedAt=report.updated_at,
+        extras=report.extras or {},
+    )

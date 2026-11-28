@@ -16,6 +16,17 @@ services:
       VEHICLE_LOOKUP_PROVIDER: ${VEHICLE_LOOKUP_PROVIDER:-mock}
       VEHICLE_LOOKUP_API_KEY: ${VEHICLE_LOOKUP_API_KEY:-}
       RODI_DATA_DIR: /app/data
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      WHISPER_MODEL: ${WHISPER_MODEL:-base}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
+      WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+      WHISPER_LANGUAGE: ${WHISPER_LANGUAGE:-es}
+      REPORT_EMAIL_TO: ${REPORT_EMAIL_TO:-arnau.garcia.gallego@gmail.com}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     volumes:
       - rodi-data:/app/data
     restart: unless-stopped
