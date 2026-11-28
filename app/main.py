@@ -5,8 +5,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.modules.tyres.router import SCAN_ID_HEADER, router as tyres_router
-from app.modules.vehicles.router import router as vehicles_router
+from app.modules.tyres.api.router import router as tyres_router
+from app.modules.vehicles.api.router import router as vehicles_router
 from app.shared.health import router as health_router
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -34,8 +34,25 @@ _load_dotenv()
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Rodi Vision API",
-        description="HackEPS modular vehicle inspection API (tyres first).",
-        version="0.1.0",
+        version="0.3.0",
+        description=(
+            "HackEPS 2026 — Rodi Motor Services vision API.\n\n"
+            "Docs: https://github.com/arnaugarcia/rodi-vision-docs\n\n"
+            "## Vehicles\n"
+            "- `POST /api/vehicles` — plate photo → lookup → SQLite + 4 tyre stubs\n"
+            "- `GET /api/vehicles/{id}`\n\n"
+            "## Tyres\n"
+            "- `POST /api/tyres/analyze` — form `tyreId` + sidewall photo\n"
+            "- `GET /api/tyres/{tyreId}`\n"
+        ),
+        openapi_tags=[
+            {
+                "name": "vehicles",
+                "description": "Vehicle registration (hexagonal module).",
+            },
+            {"name": "tyres", "description": "Tyre sidewall recognition (hexagonal module)."},
+            {"name": "health", "description": "Liveness checks."},
+        ],
     )
 
     app.add_middleware(
@@ -44,18 +61,21 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=[SCAN_ID_HEADER],
     )
 
     app.include_router(health_router)
-    app.include_router(tyres_router)
     app.include_router(vehicles_router)
+    app.include_router(tyres_router)
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/", include_in_schema=False)
     def test_ui() -> FileResponse:
         return FileResponse(STATIC_DIR / "test.html")
+
+    @app.get("/vehicles", include_in_schema=False)
+    def vehicles_ui() -> FileResponse:
+        return FileResponse(STATIC_DIR / "vehicles.html")
 
     return app
 

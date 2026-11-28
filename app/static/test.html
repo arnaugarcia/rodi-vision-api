@@ -166,17 +166,6 @@
     th { color: var(--muted); font-weight: 500; width: 38%; }
     td { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
     .err { color: var(--err); font-size: 0.88rem; margin: 0.5rem 0 0; }
-    select#provider {
-      width: 100%;
-      margin-top: 0.35rem;
-      background: #0a0e12;
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 0.55rem 0.65rem;
-      font-size: 0.9rem;
-    }
-    select#provider:disabled { opacity: 0.5; }
     .busy {
       position: absolute;
       inset: 0;
@@ -208,19 +197,17 @@
     </section>
 
     <aside class="data-pane">
+      <p style="margin:0 0 0.75rem;font-size:0.82rem;">
+        <a href="/vehicles" style="color:var(--accent);text-decoration:none;">Vehicle register →</a>
+      </p>
       <h1>Tyre scan</h1>
+      <p class="sub">Paste a <code>tyreId</code> from <a href="/vehicles" style="color:var(--accent)">vehicle register</a>, then capture</p>
 
       <div class="card" style="margin-bottom: 0.85rem;">
-        <div class="k">Vision provider</div>
-        <select id="provider" aria-label="Vision provider">
-          <option value="gemini">gemini (free)</option>
-          <option value="tesseract">tesseract (local)</option>
-        </select>
-      </div>
-
-      <div class="card" style="margin-bottom: 0.85rem;">
-        <div class="k">X-Tyre-Scan-Id</div>
-        <div id="scanId" class="v">—</div>
+        <label class="k" for="tyreIdInput">tyreId</label>
+        <input id="tyreIdInput" type="text" placeholder="from vehicle.tires[].tyreId"
+          style="width:100%;margin-top:0.35rem;background:#0b1118;border:1px solid var(--border);border-radius:8px;color:var(--text);padding:0.55rem 0.65rem;font-family:ui-monospace,Menlo,monospace;font-size:0.82rem;" />
+        <div style="margin-top:0.45rem;font-size:0.75rem;color:var(--muted);">Position: <span id="tyrePos">—</span> · Vehicle: <span id="vehicleId">—</span></div>
       </div>
 
       <div class="card" style="margin-bottom: 0.85rem;">
@@ -233,11 +220,6 @@
         <table>
           <tbody id="fields"></tbody>
         </table>
-      </div>
-
-      <div class="card">
-        <div class="k">OCR text (what the backend read)</div>
-        <pre id="ocrText" style="margin:0.45rem 0 0;white-space:pre-wrap;word-break:break-word;color:var(--muted);font-size:0.78rem;max-height:160px;overflow:auto;">—</pre>
       </div>
 
       <p id="error" class="err" hidden></p>
@@ -266,13 +248,12 @@
     const busy = document.getElementById("busy");
     const hint = document.getElementById("hint");
     const errorEl = document.getElementById("error");
-    const scanIdEl = document.getElementById("scanId");
+    const tyreIdInput = document.getElementById("tyreIdInput");
+    const tyrePosEl = document.getElementById("tyrePos");
+    const vehicleIdEl = document.getElementById("vehicleId");
     const missingEl = document.getElementById("missing");
     const fieldsEl = document.getElementById("fields");
-    const ocrTextEl = document.getElementById("ocrText");
-    const providerEl = document.getElementById("provider");
 
-    let scanId = null;
     let stream = null;
     let useEnvironment = true;
     let analyzing = false;
@@ -347,18 +328,16 @@
       }
     }
 
-    function renderResult(headerScanId, body) {
-      scanId = headerScanId || scanId;
-      scanIdEl.textContent = scanId || "—";
+    function renderResult(body) {
+      if (body?.tyreId) tyreIdInput.value = body.tyreId;
+      tyrePosEl.textContent = body?.position || "—";
+      vehicleIdEl.textContent = body?.vehicleId || "—";
       renderMissing(body?.missing);
       renderFields(body?.data);
-      ocrTextEl.textContent = body?.ocrText?.trim() ? body.ocrText : "(empty — OCR read nothing useful)";
-      if (!body?.ocrText?.trim()) {
-        hint.textContent = "OCR saw no text. Get closer, fill the frame with the size code (e.g. 225/45R17), avoid glare.";
-      } else if (body?.missing?.length) {
-        hint.textContent = "Still missing fields — capture another angle of the same tyre.";
+      if (body?.missing?.length) {
+        hint.textContent = "Still missing fields — capture another angle with the same tyreId.";
       } else if (body?.data) {
-        hint.textContent = "Scan complete. Tap New scan to start another tyre.";
+        hint.textContent = "Scan complete. Paste another tyreId or keep refining.";
       }
     }
 
@@ -434,19 +413,20 @@
       showError("");
 
       try {
+        const tyreId = tyreIdInput.value.trim();
+        if (!tyreId) {
+          showError("Paste a tyreId from vehicle registration first.");
+          return;
+        }
         const blob = await captureBlob();
         const form = new FormData();
         form.append("file", blob, "capture.jpg");
-        form.append("provider", providerEl.value || "gemini");
-        const headers = {};
-        if (scanId) headers["X-Tyre-Scan-Id"] = scanId;
+        form.append("tyreId", tyreId);
 
         const res = await fetch("/api/tyres/analyze", {
           method: "POST",
-          headers,
           body: form,
         });
-        const headerId = res.headers.get("X-Tyre-Scan-Id");
         let body = null;
         try {
           body = await res.json();
@@ -457,7 +437,7 @@
         if (!res.ok && res.status !== 202) {
           showError(body?.detail || `Request failed (${res.status})`);
         } else {
-          renderResult(headerId, body);
+          renderResult(body);
         }
       } catch (err) {
         showError(err?.message || String(err));
@@ -477,13 +457,13 @@
       await startCamera();
     });
     resetBtn.addEventListener("click", () => {
-      scanId = null;
-      scanIdEl.textContent = "—";
+      tyreIdInput.value = "";
+      tyrePosEl.textContent = "—";
+      vehicleIdEl.textContent = "—";
       showError("");
       renderMissing(null);
       renderFields(null);
-      ocrTextEl.textContent = "—";
-      hint.textContent = "New scan started — capture the next tyre.";
+      hint.textContent = "Paste a tyreId, then capture the sidewall.";
     });
     window.addEventListener("pagehide", () => {
       if (videoTrack && flashOn) {
@@ -491,39 +471,8 @@
       }
     });
 
-    async function loadProviders() {
-      try {
-        const res = await fetch("/api/tyres/providers");
-        if (!res.ok) return;
-        const body = await res.json();
-        const providers = body?.providers || [];
-        providerEl.innerHTML = "";
-        for (const p of providers) {
-          const opt = document.createElement("option");
-          opt.value = p.id;
-          const label =
-            p.id === "gemini"
-              ? "gemini (free)"
-              : p.id === "tesseract"
-                ? "tesseract (local)"
-                : p.id;
-          opt.textContent = p.available ? label : `${label} — unavailable`;
-          opt.disabled = !p.available;
-          if (p.default && p.available) opt.selected = true;
-          providerEl.appendChild(opt);
-        }
-        const firstOk = [...providerEl.options].find((o) => !o.disabled);
-        if (firstOk && providerEl.selectedOptions[0]?.disabled) {
-          firstOk.selected = true;
-        }
-      } catch {
-        /* keep static options */
-      }
-    }
-
     renderFields(null);
     renderMissing(null);
-    loadProviders();
     startCamera();
   </script>
 </body>

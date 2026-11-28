@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Rodi Vision — Vehicle register</title>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --panel: #141b24;
+      --border: #2a3644;
+      --text: #e8eef4;
+      --muted: #8b9aab;
+      --accent: #3d9cf0;
+      --ok: #3ecf8e;
+      --warn: #f0b429;
+      --err: #f07178;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+      height: 100%;
+      min-height: 100dvh;
+    }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; grid-template-rows: 52dvh 1fr; }
+    }
+    .camera-pane, .data-pane {
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .camera-pane {
+      background: #05070a;
+      border-right: 1px solid var(--border);
+      position: relative;
+    }
+    @media (max-width: 860px) {
+      .camera-pane { border-right: 0; border-bottom: 1px solid var(--border); }
+    }
+    .video-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      background: #000;
+      overflow: hidden;
+    }
+    video, canvas#snapshot {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      background: #000;
+    }
+    canvas#snapshot { display: none; }
+    .camera-bar {
+      display: flex;
+      gap: 0.6rem;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      padding: 0.85rem 1rem;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+    }
+    button, .file-btn {
+      border: 0;
+      border-radius: 999px;
+      padding: 0.7rem 1.15rem;
+      font-weight: 650;
+      cursor: pointer;
+      font-size: 0.95rem;
+    }
+    button.primary { background: var(--accent); color: #041018; }
+    button.ghost, .file-btn {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.flash-on {
+      background: #f0b429;
+      color: #1a1200;
+      border-color: #f0b429;
+    }
+    .shutter {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      padding: 0;
+      border: 3px solid #fff;
+      background: radial-gradient(circle at center, #fff 0 58%, transparent 60%);
+    }
+    .shutter:disabled { opacity: 0.35; }
+    .hint {
+      position: absolute;
+      left: 0.75rem;
+      right: 0.75rem;
+      bottom: 0.75rem;
+      padding: 0.55rem 0.7rem;
+      border-radius: 8px;
+      background: rgba(0,0,0,0.55);
+      color: var(--muted);
+      font-size: 0.82rem;
+      pointer-events: none;
+    }
+    .data-pane {
+      padding: 1rem 1.1rem 1.25rem;
+      overflow: auto;
+      background: var(--bg);
+    }
+    .top-links {
+      display: flex;
+      gap: 0.75rem;
+      margin-bottom: 0.75rem;
+      font-size: 0.82rem;
+    }
+    .top-links a { color: var(--accent); text-decoration: none; }
+    .top-links a:hover { text-decoration: underline; }
+    h1 {
+      margin: 0 0 0.2rem;
+      font-size: 1.15rem;
+      font-weight: 650;
+    }
+    .sub { color: var(--muted); font-size: 0.85rem; margin: 0 0 1rem; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.65rem 0.75rem;
+      margin-bottom: 0.85rem;
+    }
+    .k {
+      font-size: 0.7rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .v {
+      margin-top: 0.2rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.84rem;
+      word-break: break-all;
+    }
+    label.plate-label {
+      display: block;
+      font-size: 0.7rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 0.35rem;
+    }
+    input#plate {
+      width: 100%;
+      background: #0b1118;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      padding: 0.65rem 0.75rem;
+      font-size: 1.05rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    input#plate:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    .actions {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      margin-top: 0.65rem;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; margin-top: 0.35rem; }
+    th, td {
+      text-align: left;
+      padding: 0.42rem 0.2rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { color: var(--muted); font-weight: 500; width: 38%; }
+    td { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .err { color: var(--err); font-size: 0.88rem; margin: 0.5rem 0 0; }
+    .ok { color: var(--ok); font-size: 0.88rem; margin: 0.5rem 0 0; }
+    .busy {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0,0,0,0.45);
+      font-weight: 650;
+      letter-spacing: 0.02em;
+    }
+    .busy.on { display: flex; }
+    #fileInput { display: none; }
+    .preview {
+      margin-top: 0.55rem;
+      max-width: 100%;
+      max-height: 140px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <section class="camera-pane">
+      <div class="video-wrap">
+        <video id="video" playsinline autoplay muted></video>
+        <canvas id="snapshot"></canvas>
+        <div id="busy" class="busy">Registering…</div>
+        <div id="hint" class="hint">Allow camera, point at the plate, or pick a photo below.</div>
+      </div>
+      <div class="camera-bar">
+        <button id="flash" class="ghost" type="button" title="Toggle flash" disabled>Flash</button>
+        <button id="flip" class="ghost" type="button" title="Switch camera">Flip</button>
+        <button id="shutter" class="shutter" type="button" disabled aria-label="Capture and register"></button>
+        <label class="file-btn" for="fileInput">Upload</label>
+        <input id="fileInput" type="file" accept="image/*" capture="environment" />
+      </div>
+    </section>
+
+    <aside class="data-pane">
+      <div class="top-links">
+        <a href="/">← Tyre scan</a>
+        <a href="/docs" target="_blank" rel="noopener">API docs</a>
+      </div>
+      <h1>Vehicle register</h1>
+      <p class="sub">Upload / capture → plate → lookup → local SQLite</p>
+
+      <div class="card">
+        <label class="plate-label" for="plate">Plate (optional — OCR if empty)</label>
+        <input id="plate" type="text" maxlength="12" placeholder="1234ABC" autocomplete="off" spellcheck="false" />
+        <p class="sub" style="margin:0.45rem 0 0;">Mock demo plates: <code>1234ABC</code>, <code>0000BBB</code></p>
+        <div class="actions">
+          <button id="register" class="primary" type="button">Register</button>
+          <button id="clear" class="ghost" type="button">Clear</button>
+        </div>
+        <img id="preview" class="preview" alt="Selected upload preview" />
+      </div>
+
+      <div class="card">
+        <div class="k">Record id</div>
+        <div id="recordId" class="v">—</div>
+      </div>
+
+      <div class="card">
+        <div class="k">Vehicle</div>
+        <table>
+          <tbody id="fields"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <div class="k">Tyres (copy tyreId → tyre scan)</div>
+        <table>
+          <tbody id="tires"></tbody>
+        </table>
+      </div>
+
+      <p id="status" class="ok" hidden></p>
+      <p id="error" class="err" hidden></p>
+    </aside>
+  </div>
+
+  <script>
+    const VEHICLE_FIELDS = [
+      ["plate", "plate"],
+      ["brand", "brand"],
+      ["model", "model"],
+      ["version", "version"],
+      ["fuelType", "fuelType"],
+      ["powerHP", "powerHP"],
+      ["vin", "vin"],
+      ["firstRegistrationDate", "firstRegistrationDate"],
+    ];
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("snapshot");
+    const shutter = document.getElementById("shutter");
+    const flashBtn = document.getElementById("flash");
+    const flipBtn = document.getElementById("flip");
+    const registerBtn = document.getElementById("register");
+    const clearBtn = document.getElementById("clear");
+    const fileInput = document.getElementById("fileInput");
+    const plateInput = document.getElementById("plate");
+    const preview = document.getElementById("preview");
+    const busy = document.getElementById("busy");
+    const hint = document.getElementById("hint");
+    const errorEl = document.getElementById("error");
+    const statusEl = document.getElementById("status");
+    const recordIdEl = document.getElementById("recordId");
+    const fieldsEl = document.getElementById("fields");
+    const tiresEl = document.getElementById("tires");
+
+    let stream = null;
+    let videoTrack = null;
+    let useEnvironment = true;
+    let flashOn = false;
+    let registering = false;
+    let pendingFile = null;
+
+    function showError(msg) {
+      errorEl.hidden = !msg;
+      errorEl.textContent = msg || "";
+      if (msg) statusEl.hidden = true;
+    }
+
+    function showStatus(msg) {
+      statusEl.hidden = !msg;
+      statusEl.textContent = msg || "";
+      if (msg) errorEl.hidden = true;
+    }
+
+    function renderTable(tbody, rows, data) {
+      tbody.innerHTML = "";
+      for (const [label, key] of rows) {
+        const tr = document.createElement("tr");
+        const th = document.createElement("th");
+        th.textContent = label;
+        const td = document.createElement("td");
+        const value = data?.[key];
+        td.textContent = value == null || value === "" ? "—" : String(value);
+        tr.append(th, td);
+        tbody.appendChild(tr);
+      }
+    }
+
+    function renderTires(tires) {
+      tiresEl.innerHTML = "";
+      for (const t of tires || []) {
+        const tr = document.createElement("tr");
+        const th = document.createElement("th");
+        th.textContent = t.position || "—";
+        const td = document.createElement("td");
+        td.textContent = t.tyreId || "—";
+        td.style.cursor = "pointer";
+        td.title = "Click to copy";
+        td.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(t.tyreId);
+            showStatus(`Copied tyreId for ${t.position}`);
+          } catch { /* ignore */ }
+        });
+        tr.append(th, td);
+        tiresEl.appendChild(tr);
+      }
+    }
+
+    function renderResult(body) {
+      recordIdEl.textContent = body?.id || "—";
+      renderTable(fieldsEl, VEHICLE_FIELDS, body?.vehicle);
+      renderTires(body?.vehicle?.tires);
+      hint.textContent = body?.id
+        ? "Registered. Click a tyreId to copy, then open Tyre scan."
+        : hint.textContent;
+    }
+
+    function syncFlashButton() {
+      const caps = videoTrack?.getCapabilities?.() || {};
+      const supported = Boolean(caps.torch);
+      flashBtn.disabled = !supported;
+      flashBtn.classList.toggle("flash-on", flashOn && supported);
+      flashBtn.setAttribute("aria-pressed", flashOn && supported ? "true" : "false");
+      flashBtn.textContent = flashOn && supported ? "Flash on" : "Flash";
+      if (!supported) flashOn = false;
+    }
+
+    async function applyFlash(enabled) {
+      if (!videoTrack) return false;
+      const caps = videoTrack.getCapabilities?.() || {};
+      if (!caps.torch) return false;
+      try {
+        await videoTrack.applyConstraints({ advanced: [{ torch: enabled }] });
+        flashOn = enabled;
+        syncFlashButton();
+        return true;
+      } catch (err) {
+        flashOn = false;
+        syncFlashButton();
+        showError("Flash unavailable: " + (err?.message || String(err)));
+        return false;
+      }
+    }
+
+    async function startCamera() {
+      const wantFlash = flashOn;
+      if (stream) {
+        try {
+          if (videoTrack && flashOn) {
+            await videoTrack.applyConstraints({ advanced: [{ torch: false }] });
+          }
+        } catch { /* ignore */ }
+        for (const track of stream.getTracks()) track.stop();
+        stream = null;
+        videoTrack = null;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: { ideal: useEnvironment ? "environment" : "user" },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+        });
+        video.srcObject = stream;
+        videoTrack = stream.getVideoTracks()[0] || null;
+        await video.play();
+        shutter.disabled = false;
+        syncFlashButton();
+        if (wantFlash) await applyFlash(true);
+        else syncFlashButton();
+        hint.textContent = "Point at the licence plate, then tap capture — or use Upload.";
+        showError("");
+      } catch (err) {
+        shutter.disabled = true;
+        videoTrack = null;
+        flashOn = false;
+        syncFlashButton();
+        showError(
+          "Camera unavailable: " +
+            (err?.message || String(err)) +
+            ". You can still use Upload."
+        );
+        hint.textContent = "Use Upload if the camera is blocked.";
+      }
+    }
+
+    function captureBlob() {
+      const srcW = video.videoWidth || 1280;
+      const srcH = video.videoHeight || 720;
+      const maxSide = 768;
+      const scale = Math.min(1, maxSide / Math.max(srcW, srcH));
+      const width = Math.max(1, Math.round(srcW * scale));
+      const height = Math.max(1, Math.round(srcH * scale));
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(video, 0, 0, width, height);
+      return new Promise((resolve, reject) => {
+        canvas.toBlob(
+          (blob) => (blob ? resolve(blob) : reject(new Error("Could not capture frame"))),
+          "image/jpeg",
+          0.7
+        );
+      });
+    }
+
+    async function registerWithBlob(blob, filename) {
+      if (registering) return;
+      registering = true;
+      shutter.disabled = true;
+      registerBtn.disabled = true;
+      busy.classList.add("on");
+      showError("");
+      showStatus("");
+
+      try {
+        const form = new FormData();
+        form.append("file", blob, filename || "capture.jpg");
+        const plate = plateInput.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+        if (plate) form.append("plate", plate);
+
+        const res = await fetch("/api/vehicles", {
+          method: "POST",
+          body: form,
+        });
+        let body = null;
+        try {
+          body = await res.json();
+        } catch {
+          body = { detail: "Non-JSON response" };
+        }
+
+        if (!res.ok) {
+          const detail = body?.detail;
+          showError(
+            typeof detail === "string"
+              ? detail
+              : detail
+                ? JSON.stringify(detail)
+                : `Request failed (${res.status})`
+          );
+          return;
+        }
+
+        renderResult(body);
+        showStatus(
+          `Saved · ${body.vehicle?.make || "?"} ${body.vehicle?.model || ""} · ${body.vehicle?.plate || ""}`
+        );
+      } catch (err) {
+        showError(err?.message || String(err));
+      } finally {
+        registering = false;
+        busy.classList.remove("on");
+        shutter.disabled = !stream;
+        registerBtn.disabled = false;
+      }
+    }
+
+    async function registerFromCamera() {
+      if (!stream) {
+        showError("Camera not ready — use Upload or wait for permission.");
+        return;
+      }
+      pendingFile = null;
+      preview.style.display = "none";
+      const blob = await captureBlob();
+      await registerWithBlob(blob, "capture.jpg");
+    }
+
+    async function registerPendingOrCamera() {
+      if (pendingFile) {
+        await registerWithBlob(pendingFile, pendingFile.name || "upload.jpg");
+        return;
+      }
+      await registerFromCamera();
+    }
+
+    shutter.addEventListener("click", () => {
+      registerFromCamera().catch((err) => showError(err?.message || String(err)));
+    });
+    registerBtn.addEventListener("click", () => {
+      registerPendingOrCamera().catch((err) => showError(err?.message || String(err)));
+    });
+    flashBtn.addEventListener("click", async () => {
+      await applyFlash(!flashOn);
+    });
+    flipBtn.addEventListener("click", async () => {
+      useEnvironment = !useEnvironment;
+      await startCamera();
+    });
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      pendingFile = file;
+      preview.src = URL.createObjectURL(file);
+      preview.style.display = "block";
+      hint.textContent = "Photo selected — tap Register (plate optional).";
+      showError("");
+    });
+    clearBtn.addEventListener("click", () => {
+      pendingFile = null;
+      fileInput.value = "";
+      plateInput.value = "";
+      preview.style.display = "none";
+      preview.removeAttribute("src");
+      recordIdEl.textContent = "—";
+      renderTable(fieldsEl, VEHICLE_FIELDS, null);
+      renderTires([]);
+      showError("");
+      showStatus("");
+      hint.textContent = "Cleared. Capture or upload a plate photo.";
+    });
+    plateInput.addEventListener("input", () => {
+      plateInput.value = plateInput.value.toUpperCase();
+    });
+    window.addEventListener("pagehide", () => {
+      if (videoTrack && flashOn) {
+        videoTrack.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {});
+      }
+    });
+
+    renderTable(fieldsEl, VEHICLE_FIELDS, null);
+    renderTires([]);
+    startCamera();
+  </script>
+</body>
+</html>

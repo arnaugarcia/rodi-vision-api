@@ -13,4 +13,12 @@ services:
       TYRE_VISION_PROVIDER: ${TYRE_VISION_PROVIDER:-gemini}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-gemini-3.5-flash-lite}
+      VEHICLE_LOOKUP_PROVIDER: ${VEHICLE_LOOKUP_PROVIDER:-mock}
+      VEHICLE_LOOKUP_API_KEY: ${VEHICLE_LOOKUP_API_KEY:-}
+      RODI_DATA_DIR: /app/data
+    volumes:
+      - rodi-data:/app/data
     restart: unless-stopped
+
+volumes:
+  rodi-data:

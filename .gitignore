@@ -26,6 +26,9 @@ venv/
 samples/private/
 **/samples/private/
 
+# Local vehicle registration DB + uploaded images
+data/
+
 # OS
 .DS_Store
 Thumbs.db

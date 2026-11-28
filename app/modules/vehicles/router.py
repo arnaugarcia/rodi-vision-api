@@ -1,4 +1,5 @@
-from fastapi import APIRouter
+"""Backward-compatible export — prefer `app.modules.vehicles.api.router`. """
 
-# Stub for future 360° / damage detection. Add routes here without reshaping tyres.
-router = APIRouter(prefix="/api/vehicles", tags=["vehicles"])
+from app.modules.vehicles.api.router import router
+
+__all__ = ["router"]
