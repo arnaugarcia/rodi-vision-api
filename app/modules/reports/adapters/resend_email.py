@@ -8,9 +8,13 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from app.modules.reports.adapters.smtp_email import default_report_email
+
 logger = logging.getLogger("rodi.reports.email")
 
 RESEND_API = "https://api.resend.com/emails"
+# Cloudflare in front of Resend blocks the default Python-urllib User-Agent (1010).
+_USER_AGENT = "RodiVisionAPI/0.6 (+https://github.com/arnaugarcia/rodi-vision-api)"
 
 
 class ResendEmailSender:
@@ -38,24 +42,74 @@ class ResendEmailSender:
             or "Rodi Vision <onboarding@resend.dev>"
         )
         content_b64 = base64.b64encode(pdf_path.read_bytes()).decode("ascii")
+        recipients = [to]
+        try:
+            self._post(
+                api_key=api_key,
+                mail_from=mail_from,
+                to=recipients,
+                subject=subject,
+                body=body,
+                filename=pdf_path.name,
+                content_b64=content_b64,
+            )
+            return
+        except RuntimeError as exc:
+            # Free onboarding@resend.dev can only deliver to the Resend account inbox.
+            fallback = default_report_email()
+            msg = str(exc)
+            if (
+                fallback
+                and fallback.lower() != to.lower()
+                and (
+                    "only send testing emails to your own email" in msg.lower()
+                    or "verify a domain" in msg.lower()
+                )
+            ):
+                logger.warning(
+                    "Resend rejected to=%s (testing domain). Falling back to %s",
+                    to,
+                    fallback,
+                )
+                self._post(
+                    api_key=api_key,
+                    mail_from=mail_from,
+                    to=[fallback],
+                    subject=f"[for {to}] {subject}",
+                    body=(
+                        f"Original recipient: {to}\n"
+                        f"(Resend testing domain can only deliver to the account email.)\n\n"
+                        f"{body}"
+                    ),
+                    filename=pdf_path.name,
+                    content_b64=content_b64,
+                )
+                return
+            raise
+
+    def _post(
+        self,
+        *,
+        api_key: str,
+        mail_from: str,
+        to: list[str],
+        subject: str,
+        body: str,
+        filename: str,
+        content_b64: str,
+    ) -> None:
         payload = {
             "from": mail_from,
-            "to": [to],
+            "to": to,
             "subject": subject,
             "text": body,
-            "attachments": [
-                {
-                    "filename": pdf_path.name,
-                    "content": content_b64,
-                }
-            ],
+            "attachments": [{"filename": filename, "content": content_b64}],
         }
-
         logger.info(
             "Sending report email via Resend to=%s from=%s attachment=%s",
             to,
             mail_from,
-            pdf_path.name,
+            filename,
         )
         request = urllib.request.Request(
             RESEND_API,
@@ -63,6 +117,8 @@ class ResendEmailSender:
             headers={
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
+                "Accept": "application/json",
+                "User-Agent": _USER_AGENT,
             },
             method="POST",
         )
