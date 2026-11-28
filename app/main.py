@@ -10,6 +10,26 @@ from app.modules.vehicles.router import router as vehicles_router
 from app.shared.health import router as health_router
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+ROOT_DIR = Path(__file__).resolve().parents[1]
+
+
+def _load_dotenv() -> None:
+    """Load repo-root .env into the process (file wins for local testing)."""
+    import os
+
+    env_path = ROOT_DIR / ".env"
+    if not env_path.is_file():
+        return
+    for line in env_path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ[key.strip()] = value.strip().strip("'").strip('"')
+
+
+_load_dotenv()
+
 
 def create_app() -> FastAPI:
     app = FastAPI(

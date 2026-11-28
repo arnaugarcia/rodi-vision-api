@@ -38,6 +38,7 @@ _KNOWN_BRANDS = (
     "NOKIAN",
     "TOYO",
     "KUMHO",
+    "NEXEN",
     "BFGOODRICH",
     "BF GOODRICH",
     "UNIROYAL",
@@ -91,6 +92,10 @@ def parse_tyre_text(text: str) -> TyreAnalysis:
 def _normalize_ocr(text: str) -> str:
     """Light OCR cleanup before regex extraction."""
     normalized = text.upper().replace("\n", " ")
+    # Digit confusions only inside numeric runs (keep brand letters intact)
+    normalized = re.sub(r"(?<=\d)[OQ](?=\d)", "0", normalized)
+    normalized = re.sub(r"(?<=\d)S(?=\d)", "5", normalized)
+    normalized = re.sub(r"(?<=\d)B(?=\d)", "8", normalized)
     # Common sidewall OCR glitches around the size code
     normalized = re.sub(r"(\d{3}\s*/\s*\d{2})\s*RI(\d{2})", r"\1R\2", normalized)
     normalized = re.sub(r"(\d{3}\s*/\s*\d{2})(?=\d{2})", r"\1R", normalized)

@@ -1,11 +1,15 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, File, Header, HTTPException, Response, UploadFile
+from fastapi import APIRouter, File, Form, Header, HTTPException, Response, UploadFile
 
 from app.modules.tyres._merge import is_complete, merge_tyre, missing_fields
-from app.modules.tyres._ocr import OcrUnavailableError, extract_text
-from app.modules.tyres._parser import parse_tyre_text
-from app.modules.tyres.models import AnalyzeResponse, TyreAnalysis
+from app.modules.tyres.models import (
+    AnalyzeResponse,
+    ProviderInfo,
+    ProvidersResponse,
+    TyreAnalysis,
+)
+from app.modules.tyres.providers import list_providers, resolve_provider
 from app.shared.imaging import load_image
 from app.shared.scan_store import InMemoryScanStore
 
@@ -15,20 +19,37 @@ router = APIRouter(prefix="/api/tyres", tags=["tyres"])
 _store: InMemoryScanStore[TyreAnalysis] = InMemoryScanStore()
 
 
+@router.get("/providers", response_model=ProvidersResponse)
+def get_providers() -> ProvidersResponse:
+    items = list_providers()
+    default = next((p["id"] for p in items if p["default"]), "gemini")
+    return ProvidersResponse(
+        providers=[ProviderInfo(**p) for p in items],
+        default=str(default),
+    )
+
+
 @router.post("/analyze", response_model=AnalyzeResponse)
 async def analyze_tyre(
     response: Response,
     file: UploadFile = File(...),
+    provider: str | None = Form(default=None),
     x_tyre_scan_id: str | None = Header(default=None, alias=SCAN_ID_HEADER),
 ) -> AnalyzeResponse:
+    # load_image already resizes/compresses (768/q60 by default) even if the
+    # client sent a full-resolution photo.
     image = await load_image(file)
 
     try:
-        ocr_text = extract_text(image)
-    except OcrUnavailableError as exc:
+        vision = resolve_provider(provider)
+        result = vision.extract(image)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    incoming = parse_tyre_text(ocr_text)
+    incoming = result.tyre
+    ocr_text = result.ocr_text
 
     if x_tyre_scan_id:
         existing = _store.get(x_tyre_scan_id)
@@ -48,4 +69,9 @@ async def analyze_tyre(
     response.headers[SCAN_ID_HEADER] = scan_id
     response.status_code = 200 if is_complete(merged) else 202
 
-    return AnalyzeResponse(data=merged, missing=missing)
+    return AnalyzeResponse(
+        data=merged,
+        missing=missing,
+        ocrText=ocr_text,
+        provider=result.provider,
+    )

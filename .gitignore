@@ -29,3 +29,5 @@ samples/private/
 # OS
 .DS_Store
 Thumbs.db
+
+samples/public/_resized/

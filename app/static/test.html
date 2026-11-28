@@ -86,6 +86,11 @@
       border: 1px solid var(--border);
     }
     button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.flash-on {
+      background: #f0b429;
+      color: #1a1200;
+      border-color: #f0b429;
+    }
     .shutter {
       width: 64px;
       height: 64px;
@@ -161,6 +166,17 @@
     th { color: var(--muted); font-weight: 500; width: 38%; }
     td { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
     .err { color: var(--err); font-size: 0.88rem; margin: 0.5rem 0 0; }
+    select#provider {
+      width: 100%;
+      margin-top: 0.35rem;
+      background: #0a0e12;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.55rem 0.65rem;
+      font-size: 0.9rem;
+    }
+    select#provider:disabled { opacity: 0.5; }
     .busy {
       position: absolute;
       inset: 0;
@@ -184,6 +200,7 @@
         <div id="hint" class="hint">Allow camera access, point at the tyre sidewall, then tap capture.</div>
       </div>
       <div class="camera-bar">
+        <button id="flash" class="ghost" type="button" title="Toggle flash" disabled>Flash</button>
         <button id="flip" class="ghost" type="button" title="Switch camera">Flip</button>
         <button id="shutter" class="shutter" type="button" disabled aria-label="Capture"></button>
         <button id="reset" class="ghost" type="button">New scan</button>
@@ -192,7 +209,14 @@
 
     <aside class="data-pane">
       <h1>Tyre scan</h1>
-      <p class="sub">Live camera on the left. Results update here after each capture. Incomplete scans reuse the scan id automatically.</p>
+
+      <div class="card" style="margin-bottom: 0.85rem;">
+        <div class="k">Vision provider</div>
+        <select id="provider" aria-label="Vision provider">
+          <option value="gemini">gemini (free)</option>
+          <option value="tesseract">tesseract (local)</option>
+        </select>
+      </div>
 
       <div class="card" style="margin-bottom: 0.85rem;">
         <div class="k">X-Tyre-Scan-Id</div>
@@ -204,11 +228,16 @@
         <div id="missing" class="chips"></div>
       </div>
 
-      <div class="card">
+      <div class="card" style="margin-bottom: 0.85rem;">
         <div class="k">Data</div>
         <table>
           <tbody id="fields"></tbody>
         </table>
+      </div>
+
+      <div class="card">
+        <div class="k">OCR text (what the backend read)</div>
+        <pre id="ocrText" style="margin:0.45rem 0 0;white-space:pre-wrap;word-break:break-word;color:var(--muted);font-size:0.78rem;max-height:160px;overflow:auto;">—</pre>
       </div>
 
       <p id="error" class="err" hidden></p>
@@ -231,6 +260,7 @@
     const video = document.getElementById("video");
     const canvas = document.getElementById("snapshot");
     const shutter = document.getElementById("shutter");
+    const flashBtn = document.getElementById("flash");
     const flipBtn = document.getElementById("flip");
     const resetBtn = document.getElementById("reset");
     const busy = document.getElementById("busy");
@@ -239,11 +269,42 @@
     const scanIdEl = document.getElementById("scanId");
     const missingEl = document.getElementById("missing");
     const fieldsEl = document.getElementById("fields");
+    const ocrTextEl = document.getElementById("ocrText");
+    const providerEl = document.getElementById("provider");
 
     let scanId = null;
     let stream = null;
     let useEnvironment = true;
     let analyzing = false;
+    let flashOn = false;
+    let videoTrack = null;
+
+    function syncFlashButton() {
+      const caps = videoTrack?.getCapabilities?.() || {};
+      const supported = Boolean(caps.torch);
+      flashBtn.disabled = !supported;
+      flashBtn.classList.toggle("flash-on", flashOn && supported);
+      flashBtn.setAttribute("aria-pressed", flashOn && supported ? "true" : "false");
+      flashBtn.textContent = flashOn && supported ? "Flash on" : "Flash";
+      if (!supported) flashOn = false;
+    }
+
+    async function applyFlash(enabled) {
+      if (!videoTrack) return false;
+      const caps = videoTrack.getCapabilities?.() || {};
+      if (!caps.torch) return false;
+      try {
+        await videoTrack.applyConstraints({ advanced: [{ torch: enabled }] });
+        flashOn = enabled;
+        syncFlashButton();
+        return true;
+      } catch (err) {
+        flashOn = false;
+        syncFlashButton();
+        showError("Flash unavailable: " + (err?.message || String(err)));
+        return false;
+      }
+    }
 
     function showError(msg) {
       errorEl.hidden = !msg;
@@ -291,7 +352,10 @@
       scanIdEl.textContent = scanId || "—";
       renderMissing(body?.missing);
       renderFields(body?.data);
-      if (body?.missing?.length) {
+      ocrTextEl.textContent = body?.ocrText?.trim() ? body.ocrText : "(empty — OCR read nothing useful)";
+      if (!body?.ocrText?.trim()) {
+        hint.textContent = "OCR saw no text. Get closer, fill the frame with the size code (e.g. 225/45R17), avoid glare.";
+      } else if (body?.missing?.length) {
         hint.textContent = "Still missing fields — capture another angle of the same tyre.";
       } else if (body?.data) {
         hint.textContent = "Scan complete. Tap New scan to start another tyre.";
@@ -299,9 +363,16 @@
     }
 
     async function startCamera() {
+      const wantFlash = flashOn;
       if (stream) {
+        try {
+          if (videoTrack && flashOn) {
+            await videoTrack.applyConstraints({ advanced: [{ torch: false }] });
+          }
+        } catch { /* ignore */ }
         for (const track of stream.getTracks()) track.stop();
         stream = null;
+        videoTrack = null;
       }
       try {
         stream = await navigator.mediaDevices.getUserMedia({
@@ -313,12 +384,19 @@
           },
         });
         video.srcObject = stream;
+        videoTrack = stream.getVideoTracks()[0] || null;
         await video.play();
         shutter.disabled = false;
+        syncFlashButton();
+        if (wantFlash) await applyFlash(true);
+        else syncFlashButton();
         hint.textContent = "Point at the tyre sidewall, then tap capture.";
         showError("");
       } catch (err) {
         shutter.disabled = true;
+        videoTrack = null;
+        flashOn = false;
+        syncFlashButton();
         showError(
           "Camera unavailable: " +
             (err?.message || String(err)) +
@@ -329,8 +407,12 @@
     }
 
     function captureBlob() {
-      const width = video.videoWidth || 1280;
-      const height = video.videoHeight || 720;
+      const srcW = video.videoWidth || 1280;
+      const srcH = video.videoHeight || 720;
+      const maxSide = 768;
+      const scale = Math.min(1, maxSide / Math.max(srcW, srcH));
+      const width = Math.max(1, Math.round(srcW * scale));
+      const height = Math.max(1, Math.round(srcH * scale));
       canvas.width = width;
       canvas.height = height;
       const ctx = canvas.getContext("2d");
@@ -339,7 +421,7 @@
         canvas.toBlob(
           (blob) => (blob ? resolve(blob) : reject(new Error("Could not capture frame"))),
           "image/jpeg",
-          0.92
+          0.6
         );
       });
     }
@@ -355,6 +437,7 @@
         const blob = await captureBlob();
         const form = new FormData();
         form.append("file", blob, "capture.jpg");
+        form.append("provider", providerEl.value || "gemini");
         const headers = {};
         if (scanId) headers["X-Tyre-Scan-Id"] = scanId;
 
@@ -386,6 +469,9 @@
     }
 
     shutter.addEventListener("click", analyze);
+    flashBtn.addEventListener("click", async () => {
+      await applyFlash(!flashOn);
+    });
     flipBtn.addEventListener("click", async () => {
       useEnvironment = !useEnvironment;
       await startCamera();
@@ -396,11 +482,48 @@
       showError("");
       renderMissing(null);
       renderFields(null);
+      ocrTextEl.textContent = "—";
       hint.textContent = "New scan started — capture the next tyre.";
     });
+    window.addEventListener("pagehide", () => {
+      if (videoTrack && flashOn) {
+        videoTrack.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {});
+      }
+    });
+
+    async function loadProviders() {
+      try {
+        const res = await fetch("/api/tyres/providers");
+        if (!res.ok) return;
+        const body = await res.json();
+        const providers = body?.providers || [];
+        providerEl.innerHTML = "";
+        for (const p of providers) {
+          const opt = document.createElement("option");
+          opt.value = p.id;
+          const label =
+            p.id === "gemini"
+              ? "gemini (free)"
+              : p.id === "tesseract"
+                ? "tesseract (local)"
+                : p.id;
+          opt.textContent = p.available ? label : `${label} — unavailable`;
+          opt.disabled = !p.available;
+          if (p.default && p.available) opt.selected = true;
+          providerEl.appendChild(opt);
+        }
+        const firstOk = [...providerEl.options].find((o) => !o.disabled);
+        if (firstOk && providerEl.selectedOptions[0]?.disabled) {
+          firstOk.selected = true;
+        }
+      } catch {
+        /* keep static options */
+      }
+    }
 
     renderFields(null);
     renderMissing(null);
+    loadProviders();
     startCamera();
   </script>
 </body>

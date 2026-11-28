@@ -6,6 +6,8 @@ HackEPS 2026 backend for Rodi Motor Services — modular vehicle inspection API.
 
 ## Setup
 
+### Local (venv)
+
 ```bash
 # System OCR dependency
 brew install tesseract   # macOS
@@ -16,6 +18,55 @@ source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
+
+### Vision providers (hexagonal)
+
+Adapters behind one port — switch per request or via env:
+
+| Provider | Cost | Env |
+|----------|------|-----|
+| `gemini` (default) | Free AI Studio quota | `GEMINI_API_KEY` |
+| `tesseract` | Free/local | system Tesseract |
+
+```bash
+# form field on analyze
+-F "provider=gemini"
+# or default:
+TYRE_VISION_PROVIDER=gemini
+```
+
+`GET /api/tyres/providers` lists availability. Test UI has a provider dropdown.
+
+### Docker (Alpine image)
+
+```bash
+cp .env.example .env   # set GEMINI_API_KEY
+docker compose up --build
+# or:
+docker build --platform linux/amd64 -t rodi-vision-api .
+docker run --rm -p 8000:8000 -e GEMINI_API_KEY -e TYRE_VISION_PROVIDER=gemini rodi-vision-api
+```
+
+### Clouding VPS (Alpine Linux)
+
+On the VPS:
+
+```bash
+# install Docker (Alpine)
+apk update
+apk add docker docker-compose git
+service docker start
+rc-update add docker default
+
+# get the code
+git clone https://github.com/arnaugarcia/rodi-vision-api.git
+cd rodi-vision-api
+
+docker compose up -d --build
+```
+
+Open `http://YOUR_VPS_IP:8000/` (test UI) or `/docs`.  
+In Clouding firewall / security group, allow inbound **TCP 8000** (or put Caddy/nginx on 80/443 for HTTPS — needed for phone camera).
 
 - Test UI: http://localhost:8000/
 - OpenAPI docs: http://localhost:8000/docs

@@ -49,3 +49,16 @@ class AnalyzeResponse(BaseModel):
 
     data: TyreAnalysis
     missing: list[MissingField]
+    ocr_text: str = Field(default="", alias="ocrText")
+    provider: str = "gemini"
+
+
+class ProviderInfo(BaseModel):
+    id: str
+    available: bool
+    default: bool
+
+
+class ProvidersResponse(BaseModel):
+    providers: list[ProviderInfo]
+    default: str

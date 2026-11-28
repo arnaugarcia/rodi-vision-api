@@ -1,0 +1,16 @@
+services:
+  api:
+    build:
+      context: .
+      platforms:
+        - linux/amd64
+    image: rodi-vision-api:latest
+    ports:
+      - "80:8000"
+    env_file:
+      - .env
+    environment:
+      TYRE_VISION_PROVIDER: ${TYRE_VISION_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-gemini-3.5-flash-lite}
+    restart: unless-stopped
