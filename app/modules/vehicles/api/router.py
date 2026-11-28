@@ -16,6 +16,7 @@ from app.modules.vehicles.api.dto import (
     VehicleRecordResponse,
 )
 from app.modules.vehicles.application.get_vehicle import GetVehicle
+from app.modules.vehicles.application.list_vehicles import ListVehicles
 from app.modules.vehicles.application.register_vehicle import RegisterVehicle
 from app.shared.imaging import normalize_image
 
@@ -75,6 +76,24 @@ async def register_vehicle(
 
     vehicle = result.vehicle
     return RegisterVehicleResponse(id=vehicle.id, vehicle=vehicle.to_public_dict())
+
+
+@router.get(
+    "",
+    response_model=list[VehicleRecordResponse],
+    summary="List registered vehicles",
+    description="Returns every vehicle stored in SQLite, newest first, with tyre stubs.",
+)
+async def list_vehicles() -> list[VehicleRecordResponse]:
+    vehicles = ListVehicles(_vehicle_repo).execute()
+    return [
+        VehicleRecordResponse(
+            id=vehicle.id,
+            vehicle=vehicle.to_public_dict(),
+            createdAt=vehicle.created_at,
+        )
+        for vehicle in vehicles
+    ]
 
 
 @router.get(

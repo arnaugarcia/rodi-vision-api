@@ -58,6 +58,17 @@ class SqliteVehicleRepository:
                 ).fetchone()
         if row is None:
             return None
+        return self._hydrate(row)
+
+    def list_all(self) -> list[Vehicle]:
+        with self._lock:
+            with connect() as conn:
+                rows = conn.execute(
+                    "SELECT * FROM vehicles ORDER BY created_at DESC"
+                ).fetchall()
+        return [self._hydrate(row) for row in rows]
+
+    def _hydrate(self, row) -> Vehicle:
         attrs = json.loads(row["raw_json"])
         vehicle = Vehicle(
             id=row["id"],
@@ -67,7 +78,7 @@ class SqliteVehicleRepository:
             created_at=row["created_at"],
             tires=[],
         )
-        tyres = self._tyres.list_by_vehicle(vehicle_id)
+        tyres = self._tyres.list_by_vehicle(vehicle.id)
         order = {p.value: i for i, p in enumerate(DEFAULT_POSITIONS)}
         tyres.sort(key=lambda t: order.get(t.position.value, 99))
         vehicle.tires = [VehicleTireSlot.from_tyre(t) for t in tyres]

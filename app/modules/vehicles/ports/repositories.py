@@ -10,5 +10,7 @@ class VehicleRepository(Protocol):
 
     def get(self, vehicle_id: str) -> Vehicle | None: ...
 
+    def list_all(self) -> list[Vehicle]: ...
+
     def store_image(self, vehicle_id: str, image_bytes: bytes, suffix: str) -> str:
         """Persist image bytes; return relative path."""
