@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -10,6 +11,7 @@ from app.modules.tyres.api.router import router as tyres_router
 from app.modules.vehicles.api.router import router as vehicles_router
 from app.shared.health import router as health_router
 from app.shared.logging_config import configure_logging
+from app.shared.prune_scheduler import start_prune_scheduler, stop_prune_scheduler
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -34,10 +36,20 @@ _load_dotenv()
 configure_logging()
 
 
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    start_prune_scheduler()
+    try:
+        yield
+    finally:
+        stop_prune_scheduler()
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title="Rodi Vision API",
-        version="0.6.0",
+        version="0.6.1",
+        lifespan=_lifespan,
         description=(
             "HackEPS 2026 — Rodi Motor Services vision API.\n\n"
             "Docs: https://github.com/arnaugarcia/rodi-vision-docs\n\n"
