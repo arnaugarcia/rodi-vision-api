@@ -289,6 +289,64 @@ class SqliteReportRepository:
             return None
         return _row_to_report(row)
 
+    def list_by_vehicle(self, vehicle_id: str) -> list[InspectionReport]:
+        _ensure_reports_schema()
+        with connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM reports
+                WHERE vehicle_id = ?
+                ORDER BY created_at DESC
+                """,
+                (vehicle_id,),
+            ).fetchall()
+        return [_row_to_report(row) for row in rows]
+
+    def latest_by_vehicle(self, vehicle_id: str) -> InspectionReport | None:
+        reports = self.list_by_vehicle(vehicle_id)
+        return reports[0] if reports else None
+
+    def latest_by_vehicles(
+        self, vehicle_ids: list[str]
+    ) -> dict[str, InspectionReport]:
+        """Latest report per vehicle id (by created_at)."""
+        if not vehicle_ids:
+            return {}
+        _ensure_reports_schema()
+        placeholders = ",".join("?" * len(vehicle_ids))
+        with connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT * FROM reports
+                WHERE vehicle_id IN ({placeholders})
+                ORDER BY created_at DESC
+                """,
+                vehicle_ids,
+            ).fetchall()
+        latest: dict[str, InspectionReport] = {}
+        for row in rows:
+            vid = row["vehicle_id"]
+            if vid and vid not in latest:
+                latest[vid] = _row_to_report(row)
+        return latest
+
+    def count_by_vehicles(self, vehicle_ids: list[str]) -> dict[str, int]:
+        if not vehicle_ids:
+            return {}
+        _ensure_reports_schema()
+        placeholders = ",".join("?" * len(vehicle_ids))
+        with connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT vehicle_id, COUNT(*) AS n
+                FROM reports
+                WHERE vehicle_id IN ({placeholders})
+                GROUP BY vehicle_id
+                """,
+                vehicle_ids,
+            ).fetchall()
+        return {row["vehicle_id"]: int(row["n"]) for row in rows if row["vehicle_id"]}
+
 
 def _row_to_report(row) -> InspectionReport:
     segments = [

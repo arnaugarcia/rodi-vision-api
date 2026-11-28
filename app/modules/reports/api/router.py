@@ -278,6 +278,24 @@ async def generate_report(
 
 
 @router.get(
+    "",
+    response_model=list[ReportStatusResponse],
+    summary="List reports for a vehicle",
+    description="All walk-around / 360 reports for this vehicle, newest first.",
+)
+async def list_reports(vehicle_id: str) -> list[ReportStatusResponse]:
+    _require_vehicle(vehicle_id)
+    reports = _repo.list_by_vehicle(vehicle_id)
+    return [
+        report_to_status(
+            report,
+            has_video_file=_repo.find_video_file(report.id) is not None,
+        )
+        for report in reports
+    ]
+
+
+@router.get(
     "/{report_id}",
     response_model=ReportStatusResponse,
     summary="Get video report status for a vehicle",

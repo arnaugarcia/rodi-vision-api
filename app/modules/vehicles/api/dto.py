@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+from datetime import datetime
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import File, Form, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.modules.reports.application.process_video_report import can_generate_report
+from app.modules.reports.domain.report import InspectionReport, ReportStatus
 from app.modules.vehicles.domain.vehicle import Vehicle
 
 
@@ -112,12 +116,49 @@ class RegisterVehicleResponse(BaseModel):
     vehicle: VehicleDto
 
 
+class VehicleReportSummaryDto(BaseModel):
+    """Latest inspection-report snapshot attached to a vehicle list/get row."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    report_id: str = Field(alias="reportId")
+    status: str
+    report_generated: bool = Field(
+        alias="reportGenerated",
+        description="True when the PDF pipeline finished (status=ready).",
+    )
+    pdf_ready: bool = Field(alias="pdfReady")
+    email_sent: bool = Field(alias="emailSent")
+    can_generate_report: bool = Field(alias="canGenerateReport")
+    video_uploaded: bool = Field(alias="videoUploaded")
+    video_url: str | None = Field(default=None, alias="videoUrl")
+    kilometers: int | None = None
+    findings_count: int = Field(alias="findingsCount")
+    email_to: str | None = Field(default=None, alias="emailTo")
+    error: str | None = None
+    created_at: datetime = Field(alias="createdAt")
+    updated_at: datetime = Field(alias="updatedAt")
+
+
 class VehicleRecordResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     id: str
     vehicle: VehicleDto
     created_at: str = Field(..., alias="createdAt")
+    has_report: bool = Field(
+        alias="hasReport",
+        description="True when at least one walk-around report exists.",
+    )
+    report_generated: bool = Field(
+        alias="reportGenerated",
+        description="True when the latest report has status=ready (PDF generated).",
+    )
+    report_count: int = Field(alias="reportCount")
+    latest_report: VehicleReportSummaryDto | None = Field(
+        default=None,
+        alias="latestReport",
+    )
 
 
 def vehicle_to_dto(vehicle: Vehicle) -> VehicleDto:
@@ -125,9 +166,56 @@ def vehicle_to_dto(vehicle: Vehicle) -> VehicleDto:
     return VehicleDto.model_validate(vehicle.to_public_dict())
 
 
-def vehicle_to_record(vehicle: Vehicle) -> VehicleRecordResponse:
+def report_to_vehicle_summary(
+    report: InspectionReport, *, has_video_file: bool = False
+) -> VehicleReportSummaryDto:
+    extras = report.extras or {}
+    video_uploaded = has_video_file or bool(extras.get("videoUrl") or report.video_path)
+    pdf_ready = bool(report.pdf_path) and report.status == ReportStatus.READY
+    return VehicleReportSummaryDto(
+        reportId=report.id,
+        status=report.status.value,
+        reportGenerated=report.status == ReportStatus.READY,
+        pdfReady=pdf_ready,
+        emailSent=report.email_sent,
+        canGenerateReport=can_generate_report(
+            report, has_video_file=has_video_file or video_uploaded
+        ),
+        videoUploaded=video_uploaded,
+        videoUrl=extras.get("videoUrl"),
+        kilometers=report.kilometers,
+        findingsCount=len(report.findings or []),
+        emailTo=report.email_to,
+        error=report.error,
+        createdAt=report.created_at,
+        updatedAt=report.updated_at,
+    )
+
+
+def vehicle_to_record(
+    vehicle: Vehicle,
+    *,
+    latest_report: InspectionReport | None = None,
+    report_count: int = 0,
+    has_video_file: bool = False,
+) -> VehicleRecordResponse:
+    summary = (
+        report_to_vehicle_summary(latest_report, has_video_file=has_video_file)
+        if latest_report
+        else None
+    )
     return VehicleRecordResponse(
         id=vehicle.id,
         vehicle=vehicle_to_dto(vehicle),
         createdAt=vehicle.created_at,
+        hasReport=report_count > 0 or latest_report is not None,
+        reportGenerated=bool(summary and summary.report_generated),
+        reportCount=report_count if report_count else (1 if latest_report else 0),
+        latestReport=summary,
     )
+
+
+def report_has_local_video(report: InspectionReport | None) -> bool:
+    if report is None or not report.video_path:
+        return False
+    return Path(report.video_path).is_file()
