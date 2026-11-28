@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime
+import os
+import shutil
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from app.modules.reports.domain.report import (
@@ -15,6 +17,33 @@ from app.shared.db import connect, ensure_schema
 from app.shared.paths import data_dir
 
 logger = logging.getLogger("rodi.reports.repo")
+
+def video_max_bytes() -> int:
+    """Max inspection video upload size (default 40 MiB)."""
+    raw = os.getenv("REPORT_VIDEO_MAX_MB", "40").strip() or "40"
+    try:
+        mb = max(1, int(raw))
+    except ValueError:
+        mb = 40
+    return mb * 1024 * 1024
+
+
+def video_retention_hours() -> int:
+    """Delete heavy media older than this many hours (default 12). 0 = only keep-latest."""
+    raw = os.getenv("REPORT_VIDEO_RETENTION_HOURS", "12").strip() or "12"
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return 12
+
+
+def video_keep_latest() -> int:
+    """Always keep heavy media for the N newest reports (default 2)."""
+    raw = os.getenv("REPORT_VIDEO_KEEP_LATEST", "2").strip() or "2"
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return 2
 
 
 def _ensure_reports_schema() -> None:
@@ -59,6 +88,104 @@ class SqliteReportRepository:
         path.write_bytes(data)
         logger.info("Stored video report_id=%s path=%s bytes=%d", report_id, path, len(data))
         return path
+
+    def delete_heavy_media(self, report_id: str) -> int:
+        """Remove video / frames / temp audio; keep PDF + DB row. Returns bytes freed."""
+        folder = data_dir() / "reports" / report_id
+        if not folder.is_dir():
+            return 0
+        freed = 0
+        for child in list(folder.iterdir()):
+            name = child.name.lower()
+            heavy = (
+                name.startswith("video")
+                or name in {"frames", "audio.wav", "audio"}
+                or name.endswith(".wav")
+                or name.endswith((".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"))
+            )
+            if not heavy:
+                continue
+            try:
+                if child.is_dir():
+                    size = sum(p.stat().st_size for p in child.rglob("*") if p.is_file())
+                    shutil.rmtree(child, ignore_errors=True)
+                else:
+                    size = child.stat().st_size
+                    child.unlink(missing_ok=True)
+                freed += size
+            except OSError as exc:
+                logger.warning("Could not delete %s: %s", child, exc)
+        if freed:
+            logger.info(
+                "Pruned heavy media report_id=%s freed_bytes=%d", report_id, freed
+            )
+        return freed
+
+    def prune_old_media(self) -> dict[str, int]:
+        """
+        Drop heavy media for old reports + orphan folders.
+        Keeps PDFs and SQLite rows. Controlled by REPORT_VIDEO_* env vars.
+        """
+        _ensure_reports_schema()
+        keep_n = video_keep_latest()
+        retention_h = video_retention_hours()
+        cutoff = (
+            datetime.now(timezone.utc) - timedelta(hours=retention_h)
+            if retention_h > 0
+            else None
+        )
+
+        with connect() as conn:
+            rows = conn.execute(
+                "SELECT id, created_at FROM reports ORDER BY created_at DESC"
+            ).fetchall()
+        keep_ids = {r["id"] for r in rows[:keep_n]}
+        known_ids = {r["id"] for r in rows}
+
+        pruned_reports = 0
+        freed = 0
+        for row in rows:
+            rid = row["id"]
+            if rid in keep_ids:
+                continue
+            try:
+                created = datetime.fromisoformat(row["created_at"])
+                if created.tzinfo is None:
+                    created = created.replace(tzinfo=timezone.utc)
+            except ValueError:
+                created = datetime.now(timezone.utc)
+            # Keep heavy media for the newest N; for the rest, drop once past
+            # retention (or immediately when retention hours is 0).
+            if cutoff is not None and created >= cutoff:
+                continue
+            bytes_freed = self.delete_heavy_media(rid)
+            if bytes_freed:
+                pruned_reports += 1
+                freed += bytes_freed
+
+        # Orphan dirs (upload crashed before DB insert, etc.)
+        reports_root = data_dir() / "reports"
+        orphan_dirs = 0
+        if reports_root.is_dir():
+            for child in reports_root.iterdir():
+                if not child.is_dir() or child.name in known_ids:
+                    continue
+                try:
+                    size = sum(p.stat().st_size for p in child.rglob("*") if p.is_file())
+                    shutil.rmtree(child, ignore_errors=True)
+                    orphan_dirs += 1
+                    freed += size
+                    logger.info("Removed orphan report dir %s bytes=%d", child.name, size)
+                except OSError as exc:
+                    logger.warning("Orphan prune failed %s: %s", child, exc)
+
+        summary = {
+            "prunedReports": pruned_reports,
+            "orphanDirs": orphan_dirs,
+            "freedBytes": freed,
+        }
+        logger.info("Storage prune done %s", summary)
+        return summary
 
     def save(self, report: InspectionReport) -> None:
         _ensure_reports_schema()

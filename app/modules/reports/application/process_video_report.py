@@ -153,6 +153,18 @@ class ProcessVideoReport:
 
             report.mark_ready()
             self._reports.save(report)
+            # Free disk ASAP — PDF is enough for download / email retries.
+            try:
+                freed = self._reports.delete_heavy_media(report.id)
+                logger.info(
+                    "Post-ready media prune report_id=%s freed_bytes=%d",
+                    report.id,
+                    freed,
+                )
+            except Exception:  # noqa: BLE001
+                logger.exception(
+                    "Post-ready media prune failed report_id=%s", report.id
+                )
             logger.info("Report READY report_id=%s pdf=%s", report.id, report.pdf_path)
             return report
         except Exception as exc:

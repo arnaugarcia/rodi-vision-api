@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 
 from app.modules.reports.adapters.ffmpeg_frames import FfmpegFrameExtractor
@@ -11,7 +11,10 @@ from app.modules.reports.adapters.gemini_extraction import resolve_extraction
 from app.modules.reports.adapters.reportlab_pdf import ReportlabPdfBuilder
 from app.modules.reports.adapters.email_factory import resolve_email_sender
 from app.modules.reports.adapters.smtp_email import default_report_email
-from app.modules.reports.adapters.sqlite_report_repository import SqliteReportRepository
+from app.modules.reports.adapters.sqlite_report_repository import (
+    SqliteReportRepository,
+    video_max_bytes,
+)
 from app.modules.reports.adapters.whisper_transcription import WhisperTranscription
 from app.modules.reports.api.dto import (
     ReportAcceptedResponse,
@@ -35,6 +38,30 @@ _vehicle_repo = SqliteVehicleRepository(tyre_repo=_tyre_repo)
 _repo = SqliteReportRepository()
 
 _VIDEO_SUFFIXES = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"}
+_READ_CHUNK = 1024 * 1024
+
+
+async def _read_video_capped(upload: UploadFile, max_bytes: int) -> bytes:
+    """Stream the upload and reject early if it exceeds max_bytes."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await upload.read(_READ_CHUNK)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=(
+                    f"Video too large ({total} bytes). "
+                    f"Max allowed is {max_bytes} bytes "
+                    f"({max_bytes // (1024 * 1024)} MB). "
+                    "Compress or trim the walk-around clip."
+                ),
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _pipeline() -> ProcessVideoReport:
@@ -82,11 +109,14 @@ def _require_report_for_vehicle(vehicle_id: str, report_id: str) -> InspectionRe
         "Upload an operator walk-around video **for a registered vehicle**. "
         "Whisper transcribes speech, defects / kilometers are extracted, "
         "vehicle + tyre data are included in the PDF, and the PDF is emailed. "
+        "Videos larger than `REPORT_VIDEO_MAX_MB` (default 40) are rejected (413). "
+        "Old videos/frames are pruned automatically; PDFs are kept. "
         "Poll `GET /api/vehicles/{vehicleId}/reports/{reportId}`."
     ),
 )
 async def create_video_report(
     vehicle_id: str,
+    request: Request,
     background_tasks: BackgroundTasks,
     file: UploadFile = File(..., description="Inspection video (mp4/mov/webm/…)"),
     email_to: str | None = Form(
@@ -97,6 +127,22 @@ async def create_video_report(
 ) -> ReportAcceptedResponse:
     _require_vehicle(vehicle_id)
 
+    max_bytes = video_max_bytes()
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            # Multipart overhead is small vs video; reject obvious oversized bodies.
+            if int(content_length) > max_bytes + (2 * 1024 * 1024):
+                raise HTTPException(
+                    status_code=413,
+                    detail=(
+                        f"Upload too large (Content-Length {content_length}). "
+                        f"Max video size is {max_bytes // (1024 * 1024)} MB."
+                    ),
+                )
+        except ValueError:
+            pass
+
     filename = file.filename or "video.mp4"
     suffix = Path(filename).suffix.lower() or ".mp4"
     if suffix not in _VIDEO_SUFFIXES:
@@ -105,9 +151,15 @@ async def create_video_report(
             detail=f"Unsupported video type '{suffix}'. Use: {sorted(_VIDEO_SUFFIXES)}",
         )
 
-    data = await file.read()
+    data = await _read_video_capped(file, max_bytes)
     if not data:
         raise HTTPException(status_code=400, detail="Empty video upload")
+
+    # Reclaim disk before accepting a new clip.
+    try:
+        _repo.prune_old_media()
+    except Exception:  # noqa: BLE001
+        logger.exception("Pre-upload prune failed (continuing)")
 
     to = (email_to or "").strip() or default_report_email()
     report = InspectionReport.create(video_path="", vehicle_id=vehicle_id, email_to=to)
@@ -116,9 +168,10 @@ async def create_video_report(
     _repo.save(report)
 
     logger.info(
-        "Accepted video report_id=%s bytes=%d vehicle_id=%s email_to=%s",
+        "Accepted video report_id=%s bytes=%d max_bytes=%d vehicle_id=%s email_to=%s",
         report.id,
         len(data),
+        max_bytes,
         vehicle_id,
         to,
     )
