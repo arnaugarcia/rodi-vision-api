@@ -36,16 +36,6 @@ class CreateVideoReportRequest(BaseModel):
             description="Override recipient (default REPORT_EMAIL_TO)",
         ),
     ] = None
-    generate_report: Annotated[
-        bool,
-        Form(
-            alias="generateReport",
-            description=(
-                "true (default): analyze + PDF + email. "
-                "false: analyze only; PDF later via POST .../reports/{reportId}"
-            ),
-        ),
-    ] = True
 
 
 class GenerateReportRequest(BaseModel):
@@ -69,7 +59,6 @@ class ReportAcceptedResponse(BaseModel):
     status: str
     email_to: str = Field(alias="emailTo")
     message: str
-    generate_report: bool = Field(alias="generateReport")
 
 
 class ReportStatusResponse(BaseModel):

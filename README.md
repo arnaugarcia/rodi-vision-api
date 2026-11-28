@@ -33,7 +33,7 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 | GET | `/api/vehicles/{id}/tyres` | All tyres for the vehicle |
 | POST | `/api/vehicles/{id}/tyres/analyze` | Form `tyreId` + sidewall `file` |
 | GET | `/api/vehicles/{id}/tyres/{tyreId}` | Tyre record |
-| POST | `/api/vehicles/{id}/reports/video` | Upload video (`generateReport=false` = analyze only) |
+| POST | `/api/vehicles/{id}/reports/video` | Upload video (analyze only) |
 | POST | `/api/vehicles/{id}/reports/{reportId}` | Build PDF + email when `canGenerateReport` |
 | GET | `/api/vehicles/{id}/reports/{reportId}` | Status (`canGenerateReport`, `videoUrl`, …) |
 | GET | `/api/vehicles/{id}/reports/{reportId}/pdf` | Download PDF when ready |
@@ -50,9 +50,9 @@ curl -X POST http://localhost:8000/api/vehicles/<vehicleId>/tyres/analyze \
 curl http://localhost:8000/api/vehicles/<vehicleId>/tyres
 curl http://localhost:8000/api/vehicles/<vehicleId>/tyres/<tyreId>
 
-# Analyze only, then generate PDF later:
+# Analyze only, then generate PDF:
 curl -X POST http://localhost:8000/api/vehicles/<vehicleId>/reports/video \
-  -F "file=@walkaround.mp4" -F "generateReport=false"
+  -F "file=@walkaround.mp4"
 # poll GET …/reports/{reportId} until canGenerateReport=true / status=analyzed
 curl -X POST http://localhost:8000/api/vehicles/<vehicleId>/reports/<reportId>
 ```

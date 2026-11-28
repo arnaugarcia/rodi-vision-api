@@ -88,14 +88,6 @@ def _pipeline() -> ProcessVideoReport:
     )
 
 
-def _run_full_pipeline(report_id: str) -> None:
-    logger.info("Background FULL pipeline start report_id=%s", report_id)
-    try:
-        _pipeline().execute(report_id)
-    except Exception:  # noqa: BLE001
-        logger.exception("Background FULL pipeline crashed report_id=%s", report_id)
-
-
 def _run_analyze_only(report_id: str) -> None:
     logger.info("Background ANALYZE start report_id=%s", report_id)
     try:
@@ -134,13 +126,10 @@ def _require_report_for_vehicle(vehicle_id: str, report_id: str) -> InspectionRe
     summary="Upload inspection / 360 video for a vehicle",
     description=(
         "Upload an operator walk-around video for a registered vehicle. "
-        "By default (`generateReport=true`) runs the full pipeline "
-        "(Whisper → findings → PDF → email). "
-        "Set `generateReport=false` to only analyze the video "
-        "(transcript / findings / playable URL); then call "
-        "`POST .../reports/{reportId}` when you want the PDF. "
-        "Poll `GET .../reports/{reportId}` — use `canGenerateReport` "
-        "to know if generate can be requested."
+        "Always starts **analyze only** (Whisper → findings → playable URL). "
+        "When `canGenerateReport` is true, call "
+        "`POST .../reports/{reportId}` to build the PDF and email. "
+        "Poll `GET .../reports/{reportId}` for status."
     ),
 )
 async def create_video_report(
@@ -192,32 +181,23 @@ async def create_video_report(
     _repo.save(report)
 
     logger.info(
-        "Accepted video report_id=%s bytes=%d generate_report=%s vehicle_id=%s email_to=%s",
+        "Accepted video report_id=%s bytes=%d vehicle_id=%s email_to=%s (analyze only)",
         report.id,
         len(data),
-        body.generate_report,
         vehicle_id,
         to,
     )
-    if body.generate_report:
-        background_tasks.add_task(_run_full_pipeline, report.id)
-        message = (
-            "Full processing started (analyze + PDF + email). Poll "
-            "GET /api/vehicles/{vehicleId}/reports/{reportId}."
-        )
-    else:
-        background_tasks.add_task(_run_analyze_only, report.id)
-        message = (
-            "Video accepted — analysis started (no PDF yet). Poll GET for "
-            "status=analyzed / canGenerateReport=true, then "
-            "POST /api/vehicles/{vehicleId}/reports/{reportId}."
-        )
+    background_tasks.add_task(_run_analyze_only, report.id)
+    message = (
+        "Video accepted — analysis started (no PDF yet). Poll GET for "
+        "status=analyzed / canGenerateReport=true, then "
+        "POST /api/vehicles/{vehicleId}/reports/{reportId}."
+    )
 
     return ReportAcceptedResponse(
         reportId=report.id,
         status=report.status.value,
         emailTo=to,
-        generateReport=body.generate_report,
         message=message,
     )
 
@@ -229,7 +209,7 @@ async def create_video_report(
     summary="Generate PDF + email for an uploaded/analyzed video",
     description=(
         "Builds the Rodi PDF and emails it. Call after "
-        "`POST .../video` with `generateReport=false`, when GET shows "
+        "`POST .../video`, when GET shows "
         "`canGenerateReport=true` (typically status=`analyzed`)."
     ),
 )
@@ -269,7 +249,6 @@ async def generate_report(
         reportId=report.id,
         status=report.status.value,
         emailTo=to,
-        generateReport=True,
         message=(
             "PDF generation started. Poll "
             "GET /api/vehicles/{vehicleId}/reports/{reportId} until status=ready."
