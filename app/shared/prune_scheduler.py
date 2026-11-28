@@ -15,11 +15,11 @@ _thread: threading.Thread | None = None
 
 def prune_interval_seconds() -> int:
     """How often to run media prune (default 30 minutes). Min 60s."""
-    raw = os.getenv("MEDIA_PRUNE_INTERVAL_MINUTES", "30").strip() or "30"
+    raw = os.getenv("MEDIA_PRUNE_INTERVAL_MINUTES", "15").strip() or "30"
     try:
         minutes = max(1, int(raw))
     except ValueError:
-        minutes = 30
+        minutes = 15
     return minutes * 60
 
 
