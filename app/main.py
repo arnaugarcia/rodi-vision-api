@@ -55,7 +55,7 @@ def create_app() -> FastAPI:
         openapi_tags=[
             {
                 "name": "vehicles",
-                "description": "Vehicle registration (hexagonal module).",
+                "description": "Vehicle registration from plate photo / lookup.",
             },
             {
                 "name": "tyres",

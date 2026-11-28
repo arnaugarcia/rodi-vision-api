@@ -1,7 +1,6 @@
 # Rodi Vision API
 
-HackEPS 2026 backend for Rodi Motor Services — modular vehicle inspection API
-(hexagonal + DDD).
+HackEPS 2026 backend for Rodi Motor Services — modular vehicle inspection API.
 
 **Full documentation:** [arnaugarcia/rodi-vision-docs](https://github.com/arnaugarcia/rodi-vision-docs)  
 **Operator UI:** not shipped yet — placeholder at [ui/README.md](https://github.com/arnaugarcia/rodi-vision-docs/blob/main/ui/README.md)
