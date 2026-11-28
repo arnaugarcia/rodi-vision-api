@@ -14,6 +14,8 @@ from app.modules.vehicles.api.dto import (
     RegisterVehicleRequest,
     RegisterVehicleResponse,
     VehicleRecordResponse,
+    vehicle_to_dto,
+    vehicle_to_record,
 )
 from app.modules.vehicles.application.get_vehicle import GetVehicle
 from app.modules.vehicles.application.list_vehicles import ListVehicles
@@ -75,7 +77,7 @@ async def register_vehicle(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     vehicle = result.vehicle
-    return RegisterVehicleResponse(id=vehicle.id, vehicle=vehicle.to_public_dict())
+    return RegisterVehicleResponse(id=vehicle.id, vehicle=vehicle_to_dto(vehicle))
 
 
 @router.get(
@@ -85,15 +87,7 @@ async def register_vehicle(
     description="Returns every vehicle stored in SQLite, newest first, with tyre stubs.",
 )
 async def list_vehicles() -> list[VehicleRecordResponse]:
-    vehicles = ListVehicles(_vehicle_repo).execute()
-    return [
-        VehicleRecordResponse(
-            id=vehicle.id,
-            vehicle=vehicle.to_public_dict(),
-            createdAt=vehicle.created_at,
-        )
-        for vehicle in vehicles
-    ]
+    return [vehicle_to_record(v) for v in ListVehicles(_vehicle_repo).execute()]
 
 
 @router.get(
@@ -105,8 +99,4 @@ async def get_vehicle(vehicle_id: str) -> VehicleRecordResponse:
     vehicle = GetVehicle(_vehicle_repo).execute(vehicle_id)
     if vehicle is None:
         raise HTTPException(status_code=404, detail="Vehicle not found")
-    return VehicleRecordResponse(
-        id=vehicle.id,
-        vehicle=vehicle.to_public_dict(),
-        createdAt=vehicle.created_at,
-    )
+    return vehicle_to_record(vehicle)
