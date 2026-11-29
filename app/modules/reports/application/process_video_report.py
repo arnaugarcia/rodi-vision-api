@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from app.modules.reports.adapters.email_template import build_report_email
 from app.modules.reports.adapters.smtp_email import default_report_email
 from app.modules.reports.adapters.video_storage import (
     public_base_url,
@@ -186,27 +187,24 @@ class ProcessVideoReport:
 
             to = report.email_to or default_report_email()
             report.email_to = to
-            subject = f"Rodi inspection {vehicle.plate} · {report.id[:8]}"
-            if report.kilometers is not None:
-                subject += f" — {report.kilometers} km"
             video_url = (report.extras or {}).get("videoUrl") or ""
             pdf_url = (
                 f"{public_base_url()}/api/vehicles/{vehicle.id}/reports/{report.id}/pdf"
             )
-            body = (
-                f"Inspection report {report.id}\n"
-                f"Vehicle: {vehicle.plate} ({vehicle.id})\n"
-                f"Status: ready\n"
-                f"Kilometers: {report.kilometers}\n"
-                f"Findings: {len(report.findings)}\n"
-                f"Tyres: {len(tyres)}\n"
-                f"360 video: {video_url or 'n/a'}\n"
-                f"PDF download: {pdf_url}\n\n"
-                f"Transcript preview:\n{report.transcript[:1500]}\n"
+            mail = build_report_email(
+                report,
+                vehicle=vehicle.to_public_dict(),
+                tyres=tyres,
+                pdf_url=pdf_url,
+                video_url=str(video_url),
             )
             try:
                 self._email.send_report(
-                    to=to, subject=subject, body=body, pdf_path=pdf_path
+                    to=to,
+                    subject=mail.subject,
+                    body=mail.text,
+                    html_body=mail.html,
+                    pdf_path=pdf_path,
                 )
                 report.email_sent = True
                 logger.info("Report emailed report_id=%s to=%s", report.id, to)

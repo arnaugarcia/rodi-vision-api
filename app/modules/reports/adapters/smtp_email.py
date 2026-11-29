@@ -18,6 +18,7 @@ class SmtpEmailSender:
         subject: str,
         body: str,
         pdf_path: Path,
+        html_body: str | None = None,
     ) -> None:
         host = os.getenv("SMTP_HOST", "smtp.resend.com").strip() or "smtp.resend.com"
         port = int(os.getenv("SMTP_PORT", "587"))
@@ -50,6 +51,8 @@ class SmtpEmailSender:
         msg["From"] = mail_from
         msg["To"] = to
         msg.set_content(body)
+        if html_body:
+            msg.add_alternative(html_body, subtype="html")
         msg.add_attachment(
             pdf_path.read_bytes(),
             maintype="application",

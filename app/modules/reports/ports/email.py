@@ -12,4 +12,5 @@ class EmailPort(Protocol):
         subject: str,
         body: str,
         pdf_path: Path,
+        html_body: str | None = None,
     ) -> None: ...

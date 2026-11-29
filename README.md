@@ -60,11 +60,17 @@ curl -X POST http://localhost:8000/api/vehicles/<vehicleId>/reports/<reportId>
 Requires `ffmpeg` on the host. PDF email uses **Resend** free SMTP/API (100/day):
 create a key at https://resend.com/api-keys (sign up with the same address as
 `REPORT_EMAIL_TO`), set `RESEND_API_KEY=re_…` in `.env`.
+
+Generate (`POST …/reports/{reportId}`) sends a **Rodi-branded HTML** email (same yellow/charcoal
+look as the PDF: summary chips, findings, transcript) with the PDF attached, plus a plain-text
+fallback. See [api/reports.md](https://github.com/arnaugarcia/rodi-vision-docs/blob/main/api/reports.md#email-generate-step).
+
 ## Layout
 
 ```
 app/modules/vehicles/   # domain · application · ports · adapters · api
 app/modules/tyres/      # domain · application · ports · adapters · api
+app/modules/reports/    # Whisper · PDF · branded email · R2/S3
 app/shared/             # imaging, health, sqlite, paths
 ```
 

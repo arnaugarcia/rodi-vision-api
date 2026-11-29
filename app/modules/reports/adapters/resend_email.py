@@ -27,6 +27,7 @@ class ResendEmailSender:
         subject: str,
         body: str,
         pdf_path: Path,
+        html_body: str | None = None,
     ) -> None:
         api_key = os.getenv("RESEND_API_KEY", "").strip()
         if not api_key:
@@ -50,6 +51,7 @@ class ResendEmailSender:
                 to=recipients,
                 subject=subject,
                 body=body,
+                html_body=html_body,
                 filename=pdf_path.name,
                 content_b64=content_b64,
             )
@@ -71,16 +73,26 @@ class ResendEmailSender:
                     to,
                     fallback,
                 )
+                notice = (
+                    f"Original recipient: {to}\n"
+                    "(Resend testing domain can only deliver to the account email.)\n\n"
+                )
+                fallback_html = None
+                if html_body:
+                    fallback_html = (
+                        f'<p style="font-family:Helvetica,Arial,sans-serif;'
+                        f'font-size:12px;color:#666;">'
+                        f"Destinatario original: <b>{to}</b> "
+                        "(dominio de prueba Resend).</p>"
+                        f"{html_body}"
+                    )
                 self._post(
                     api_key=api_key,
                     mail_from=mail_from,
                     to=[fallback],
                     subject=f"[for {to}] {subject}",
-                    body=(
-                        f"Original recipient: {to}\n"
-                        f"(Resend testing domain can only deliver to the account email.)\n\n"
-                        f"{body}"
-                    ),
+                    body=f"{notice}{body}",
+                    html_body=fallback_html,
                     filename=pdf_path.name,
                     content_b64=content_b64,
                 )
@@ -97,14 +109,17 @@ class ResendEmailSender:
         body: str,
         filename: str,
         content_b64: str,
+        html_body: str | None = None,
     ) -> None:
-        payload = {
+        payload: dict = {
             "from": mail_from,
             "to": to,
             "subject": subject,
             "text": body,
             "attachments": [{"filename": filename, "content": content_b64}],
         }
+        if html_body:
+            payload["html"] = html_body
         logger.info(
             "Sending report email via Resend to=%s from=%s attachment=%s",
             to,
